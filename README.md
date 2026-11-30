@@ -83,13 +83,13 @@ whenever you re-run — that's expected.
 npm test
 ```
 
-Fourteen suites, ~440 checks (`npm test` prints each). `selftest-render.mjs` boots the **real** `app.js` in
+Twenty-one suites, ~726 checks (`npm test` prints each). `selftest-render.mjs` boots the **real** `app.js` in
 a stub DOM and renders every route against all three mock variants as all three
 roles, failing on a thrown view, a leaked `undefined`, or a date-only string
 that got `Date`-parsed. `selftest-service.mjs` pins the schema-3 rules: stage
 gating, kanban columns, dispatch ordering, the same-rig-same-day warning.
 `selftest-leads.mjs` pins the schema-5 ones, and above all the rule that lead
-money is **absent, not zero** for a `service` token — see the money gate below.
+commission is **absent, not zero** for a `service` token — see the money gate below.
 `selftest-holds.mjs` covers Reservations v2 and `selftest-metrics.mjs` the D19
 / D20 / D21 math. `selftest-api.mjs` proves the mock knobs are inert in production
 (role from the server only, no mock file fetched, snapshot untouched, token in
@@ -152,8 +152,8 @@ not our deal value and not anybody's commission.
 
 Privacy by contract, not by CSS. A number the page merely declines to draw is
 still sitting in the response for anyone who opens a network tab; that was the
-D45 lesson and this is the same rule applied to commission. The page's own
-guards exist so the layout is right, **not** as the control.
+D45 lesson and this is the same rule applied to commission. The page
+role-gates no figure (2026-11-30: service sees everything but commissions).
 
 The check runs inside `npm run m1`, and is worth running by hand after any
 Worker deploy:
@@ -619,7 +619,7 @@ curl -s -X POST $W/api/admin/events/ack -H "X-Admin-Secret: $S" -H 'Content-Type
 | `GET /api/admin/doc/<id>` | secret | same bytes as the token GET (the engine's down-leg) |
 | `DELETE /api/admin/doc/<id>` | secret | `200 {id, deleted:true}`, `404` if unknown. Drops both keys. |
 | `GET /api/admin/docs` | secret | `{count, docs:[…docmeta…]}` oldest first |
-| `GET /api/customers` · `GET /api/customer/:id` | token (sales/owner) | D115: the QuickBooks customer index · one card (last 5 sales docs). `403` service/intake, `503` before the engine's first push, `404` unknown |
+| `GET /api/customers` · `GET /api/customer/:id` | token (owner/sales/service — D128) | D115: the QuickBooks customer index · one card (last 5 sales docs). `403` intake, `503` before the engine's first push, `404` unknown |
 | `POST /api/admin/customers` | `X-Admin-Secret` | D115: the engine's push — `{built, index, cards: {id: card}, removed: [ids]}`; writes `customers:index` + `cust:<id>`; 400 on a cost-shaped key |
 | `GET /api/catalog` | token (sales/owner) | D83: the quote composer's catalog + `tax_rate`, `valid_days`, your own `sender`. `403` service/intake, `401` no token, `503` before the engine's first push |
 | `POST /api/admin/catalog` | secret | D83: the engine's push (only when its hash moves). `400` on a `net`/`disc` key anywhere, by path |
