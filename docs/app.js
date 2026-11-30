@@ -104,6 +104,7 @@ import {
   resultsHtml, totalsHtml, syncPrice,
   addRental, addAddon, setTerm, setSelfPickup, applyZone, addonResultsHtml,   // D100
   addPmLine,                                                                 // D135
+  canDecline, newDeclineDraft, declineProblem, declinePayload, declinePreviewHtml, declineSheetHtml,   // D137
 } from './composer.js';
 import { quoteState, quoteChipText, quoteStateLong, monDayOf, tokenOf, isTracked } from './quotes.js';
 import { utilizationFrom, statusBoard, recurringRevenue } from './metrics.js';
@@ -183,7 +184,7 @@ import {
 /* ============================================================ 1. config ==== */
 
 // The Worker origin (API_BASE) lives in docs/api.js.
-const BUILD = '2026-11-19-d136';   // shown on gate screens so a phone report pins the build
+const BUILD = '2026-11-30-d137';   // shown on gate screens so a phone report pins the build
 // The header badge shows the BUILD's short tag (`d67d`), so a phone screenshot
 // pins the build without the gate screen. Audit 2026-09-25: it was a hand-typed
 // 'v2.1' that nobody bumped since D46.
@@ -444,6 +445,7 @@ let uploadSeq = 0;
 // fetched once per page (api.js caches it for a day by its `built` stamp).
 const quoteDrafts = new Map();
 let quoteCat = { state: 'idle', data: null, error: null };
+const declineDrafts = new Map();   // D137: the Out of territory sheet's draft, per lead — page memory, like a quote's
 // D115: the customer index + the cards this page has opened. Same lifecycle as quoteCat.
 let custIdx = { state: 'idle', data: null, error: null };
 let custIdxCheckedAt = 0;
@@ -2380,7 +2382,9 @@ function notesSection(entity, pending, newestFirst = false) {
  * same rule — this is only about which buttons get drawn. */
 
 // D83: never a quote_send — the email already went; the confirm sheet before Send is the valve.
-const canUndo = (e) => !!e && !!e.id && !!state.me && e.actor === state.me.name && e.action !== 'quote_send';
+// D137 OT6: nor a lead_close that sent the decline email (it carries result.sent_at); a plain close keeps its Undo.
+const sentDecline = (e) => !!e && e.action === 'lead_close' && !!(e.result && e.result.sent_at);
+const canUndo = (e) => !!e && !!e.id && !!state.me && e.actor === state.me.name && e.action !== 'quote_send' && !sentDecline(e);
 
 /** The Undo button, or the confirm sheet when it is armed. '' for others' events. */
 function undoControl(e) {
@@ -5678,6 +5682,7 @@ function describeLead(e) {
   const p = pl(e);
   if (e.action === 'lead_close') {
     if (p.outcome === 'SPAM') return 'marked as spam — off the board at the next run';
+    if (sentDecline(e) || p.email) return 'declined by email — closes at the next run';   // D137 OT6
     return `closing as ${p.outcome}${p.reason ? ` — ${REASON_LABEL[p.reason] || p.reason}` : ''}`;
   }
   const bits = [];
@@ -5802,9 +5807,11 @@ function leadActions(l) {
       <h2>Close it out</h2>
       <div class="actions">
         <button class="btn ghost danger-btn" type="button" data-sheet="lead-close" data-id="${l.lead}">Lost or dead</button>
+        ${canDecline(l, role(), leadsSummary()) ? raw(html`<button class="btn ghost" type="button" data-sheet="lead-decline" data-id="${l.lead}">Out of territory</button>`) : ''}
         <button class="btn ghost" type="button" data-sheet="lead-spam" data-id="${l.lead}">🚫 Spam</button>
       </div>
       ${open === 'lead-close' ? raw(closeLeadForm(l, o)) : ''}
+      ${open === 'lead-decline' && canDecline(l, role(), leadsSummary()) ? raw(declineSheet(l)) : ''}
       ${open === 'lead-spam' ? raw(spamLeadForm(l)) : ''}
       <div class="form-note">A win is not closed here — move the stage to Invoiced and the engine marks it won.</div>`) : ''}`;
 }
@@ -5820,6 +5827,58 @@ function spamLeadForm(l) {
       ${raw(sheetButtons('Mark as spam'))}
       <div class="form-note">A proposal — it stays on the board until the next run.</div>
     </form>`;
+}
+
+/* ---- D137 — Out of territory: decline the rental by email and close the lead, one act ----
+ * The sheet lives in composer.js (pure + view); this is the glue. The preview's signature is the
+ * caller's own sender block from GET /api/catalog (the composer's catalog load) — the one the
+ * Worker signs with — else just the name, as the composer's preview does. */
+const declineSender = () => (quoteCat.data && quoteCat.data.sender) || { name: (state.me && state.me.name) || '' };
+
+function declineSheet(l) {
+  if (quoteCat.state === 'idle') startQuoteCatalog();
+  if (!declineDrafts.has(l.lead)) declineDrafts.set(l.lead, newDeclineDraft(l));
+  return declineSheetHtml(declineDrafts.get(l.lead), declineSender());
+}
+
+/** The id of the lead whose decline sheet is open, or null. */
+const declineLead = () => (ui.form && ui.form.kind === 'lead-decline' ? ui.form.id : null);
+
+/** A keystroke in the sheet: keep it, redraw the preview, the why-not line and the button — never the field. */
+function onDeclineInput(t) {
+  const id = declineLead();
+  const d = id ? declineDrafts.get(id) : null;
+  if (!d) return false;
+  d[t.dataset.otField] = t.value;
+  const prev = $('#ot-preview');
+  if (prev) prev.innerHTML = declinePreviewHtml(d, declineSender());
+  const problem = declineProblem(d);
+  const why = $('#ot-why');
+  if (why) { why.textContent = problem || ''; why.hidden = !problem; }
+  const btn = $('[data-ot="send"]');
+  if (btn) btn.disabled = !!problem || d.sending;
+  return true;
+}
+
+/** Send and close (OT5): the Worker sends, then stores the lead_close with `result`. A refusal keeps the sheet open with the message. */
+async function sendDecline() {
+  const id = declineLead();
+  const d = id ? declineDrafts.get(id) : null;
+  const l = id ? leadById(leads(), id) : null;
+  if (!d || !l || d.sending || declineProblem(d)) return;
+  d.sending = true; d.error = null;
+  render();
+  try {
+    const ev = await postEvent(ctx(), 'lead_close', null, declinePayload(d, l));
+    state.pending.push(ev);
+    declineDrafts.delete(id);
+    ui.form = null;
+    ui.msg = { tone: 'ok', text: `Sent to ${(ev.result && ev.result.to) || d.to}. The lead closes as Lost · Out of area at the next run.` };
+  } catch (err) {
+    d.sending = false;
+    d.error = `Not sent — ${err.message}. The lead is still open.`;
+  }
+  render();
 }
 
 function closeLeadForm(l, o) {
@@ -7278,6 +7337,9 @@ document.addEventListener('click', async (ev) => {
   // D83: the quote composer handles its own taps (data-qc); nothing else uses the attribute.
   const qcEl = ev.target.closest('[data-qc]');
   if (qcEl && onComposerClick(qcEl)) return;
+  // D137: Send and close on the Out of territory sheet.
+  const otEl = ev.target.closest('[data-ot]');
+  if (otEl) { if (!otEl.disabled && otEl.dataset.ot === 'send') sendDecline(); return; }
   // Segmented control: set the hidden input, then re-evaluate the form's
   // conditional blocks. No re-render — the typed-in fields must survive.
   const tg = ev.target.closest('.toggle .tg');
@@ -7915,6 +7977,9 @@ document.addEventListener('input', (ev) => {
   // D83: a keystroke in the quote composer — kept in the draft, the field never redrawn.
   const qcIn = ev.target.closest && ev.target.closest('[data-qc-field],[data-qc-line],[data-qc-opt]');
   if (qcIn && onComposerInput(qcIn)) return;
+  // D137: a keystroke on the Out of territory sheet — same rule.
+  const otIn = ev.target.closest && ev.target.closest('[data-ot-field]');
+  if (otIn && onDeclineInput(otIn)) return;
   // D67: a typed field on the inspection sheet — kept, and saved a moment later.
   const ifield = ev.target.closest && ev.target.closest('[data-ifield]');
   if (ifield) { onInspField(ifield, false); return; }
@@ -8615,3 +8680,4 @@ export const __flushSheets = async () => { flushAllSheets(); for (const l of she
 export const __sheetLocal = () => sheetLocal;
 export const __rejDismiss = (id) => rejDismiss(id);   // A74: the stub DOM has no click()
 export const __quoteDrafts = () => quoteDrafts;
+export const __declineDrafts = () => declineDrafts;   // D137

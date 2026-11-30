@@ -5614,4 +5614,174 @@ await check('D134 h: the sheets post the spec\'s shapes — ticket_labor (TRAVEL
   await asFull('owner');
 });
 
+
+/* ================================================ D137 — out of territory ===
+ * The lead page's "Out of territory" close: drawn by role + status + interest +
+ * the SNAPSHOT's lost_reasons; a send sheet whose Send is the confirm; the
+ * lead_close + email payload; no Undo once the email has gone. */
+const { declinePrefill, DECLINE_SUBJECT } = await import('../docs/quote-email.js');
+const { DECLINE_NO_EMAIL } = await import('../docs/composer.js');
+
+/** apiAs + a Worker that stamps `result` on a decline (as the real one does) and can refuse the send. */
+async function declineApi(me, extraPending = []) {
+  const r = await apiAs(me, extraPending);
+  const base = globalThis.fetch;
+  const ctl = { refuse: null };
+  globalThis.fetch = async (url, init = {}) => {
+    const u = String(url);
+    if (u.endsWith('/api/event') && init.method === 'POST' && ctl.refuse) {
+      r.posted.push(JSON.parse(init.body));
+      return { ok: false, status: 500, json: async () => ({ error: ctl.refuse }) };
+    }
+    const res = await base(url, init);
+    if (u.endsWith('/api/event') && init.method === 'POST') {
+      const stored = await res.json();
+      if (stored.payload && stored.payload.email) stored.result = { sent_at: '2026-11-30T15:00:00.000Z', by: me.name, to: stored.payload.email.to, subject: stored.payload.email.subject };
+      return { ok: true, status: 201, json: async () => stored };
+    }
+    return res;
+  };
+  return { ...r, ctl };
+}
+const leaveDeclineApi = async () => {
+  globalThis.fetch = realFetch;
+  window.location.hostname = 'localhost';
+  window.location.protocol = 'http:';
+  app.__ui().form = null; app.__ui().msg = null;
+  await asFull('owner');
+};
+const openRental = (snap) => snap.leads.find((l) => l.status === 'OPEN' && l.interest === 'RENTAL' && l.email);
+
+await check('D137 OT2: Out of territory sits between Lost or dead and Spam — sales/owner, OPEN, RENTAL, and only when the snapshot ships OUT-OF-AREA', async () => {
+  const { snapshot } = await declineApi({ name: 'Kevin', role: 'sales' });
+  const l = openRental(snapshot);
+  const sale = snapshot.leads.find((x) => x.status === 'OPEN' && x.interest !== 'RENTAL');
+  assert.ok(l && sale, 'the mock must hold an open rental lead with an email and an open non-rental lead');
+  assert.ok(snapshot.leads_summary.lost_reasons.includes('OUT-OF-AREA'), 'the mock ships the engine’s list');
+  const btn = `data-sheet="lead-decline" data-id="${l.lead}"`;
+  const out = await renderRoute(`#/lead/${l.lead}`);
+  assert.ok(out.includes(btn) && out.includes('>Out of territory<'));
+  assert.ok(out.indexOf('data-sheet="lead-close"') < out.indexOf(btn) && out.indexOf(btn) < out.indexOf('data-sheet="lead-spam"'), 'Lost or dead · Out of territory · Spam');
+  assert.ok(!(await renderRoute(`#/lead/${sale.lead}`)).includes('data-sheet="lead-decline"'), 'another interest: no button (the chip is its path)');
+  // A page ahead of the engine: the snapshot's own list decides — never the page's fallback.
+  const shipped = snapshot.leads_summary.lost_reasons.slice();
+  snapshot.leads_summary.lost_reasons = shipped.filter((r) => r !== 'OUT-OF-AREA');
+  await app.__refresh();
+  assert.ok(!(await renderRoute(`#/lead/${l.lead}`)).includes('data-sheet="lead-decline"'), 'list without OUT-OF-AREA → no button');
+  delete snapshot.leads_summary.lost_reasons;
+  await app.__refresh();
+  assert.ok(!(await renderRoute(`#/lead/${l.lead}`)).includes('data-sheet="lead-decline"'), 'no list at all → no button');
+  snapshot.leads_summary.lost_reasons = shipped;
+  l.status = 'LOST';
+  await app.__refresh();
+  assert.ok(!(await renderRoute(`#/lead/${l.lead}`)).includes('data-sheet="lead-decline"'), 'a closed lead → no button');
+  await leaveDeclineApi();
+  const own = await declineApi({ name: 'Matt', role: 'owner' });
+  assert.ok((await renderRoute(`#/lead/${openRental(own.snapshot).lead}`)).includes('data-sheet="lead-decline"'), 'owner: yes');
+  await leaveDeclineApi();
+  const svc = await declineApi({ name: 'Josh', role: 'service' });
+  assert.ok(!(await renderRoute(`#/lead/${openRental(svc.snapshot).lead}`)).includes('data-sheet="lead-decline"'), 'service: no');
+  await leaveDeclineApi();
+});
+
+await check('D137 OT1: the Lost sheet draws the Out of area chip from the shipped list (the no-email path)', async () => {
+  const { snapshot } = await declineApi({ name: 'Kevin', role: 'sales' });
+  const sale = snapshot.leads.find((x) => x.status === 'OPEN' && x.interest !== 'RENTAL');
+  await renderRoute(`#/lead/${sale.lead}`);
+  await fireOn('click', fakeTarget('[data-sheet]', { dataset: { sheet: 'lead-close', id: sale.lead } }));
+  await settle();
+  assert.ok(view._html.includes('data-val="OUT-OF-AREA">Out of area</button>'), 'the chip, captioned');
+  await leaveDeclineApi();
+});
+
+await check('D137 OT3/OT4: the sheet pre-fills To / Subject / Message and previews the shared render; no valid To → Send off + the line', async () => {
+  const { snapshot } = await declineApi({ name: 'Kevin', role: 'sales' });
+  const l = openRental(snapshot);
+  app.__declineDrafts().clear();
+  await renderRoute(`#/lead/${l.lead}`);
+  await fireOn('click', fakeTarget('[data-sheet]', { dataset: { sheet: 'lead-decline', id: l.lead } }));
+  await settle();
+  const out = view._html;
+  const pre = declinePrefill(l);
+  assert.ok(out.includes(`data-ot-field="to" type="email" inputmode="email" autocomplete="off" value="${l.email}"`), 'To = the lead’s email');
+  assert.ok(out.includes(`data-ot-field="cc" type="text" inputmode="email" autocomplete="off" value=""`), 'Cc empty');
+  assert.ok(out.includes(`value="${DECLINE_SUBJECT.replace(/&/g, '&amp;')}"`), 'the subject');
+  const first = pre.body.split('\n\n')[0];
+  assert.ok(out.includes(`rows="10" maxlength="4000">${first.replace(/&/g, '&amp;').replace(/'/g, '&#39;')}`), 'the message box starts with the greeting');
+  assert.ok(out.includes('id="ot-preview"') && out.includes('class="qc-preview"') && out.includes('outside our local rental delivery area'), 'the preview');
+  assert.ok(out.includes('assets/wss-banner-1200.png'), 'the banner, relative (served by Pages)');
+  assert.ok(/data-ot="send">Send and close</.test(out), 'Send is on with a valid To');
+  assert.ok(/id="ot-why" hidden>/.test(out), 'no why-not line');
+  // Clear To: the draft follows the keystroke, and the next draw disables Send with the spec's line.
+  await fireOn('input', fakeTarget('[data-ot-field]', { dataset: { otField: 'to' }, value: '' }));
+  assert.equal(app.__declineDrafts().get(l.lead).to, '');
+  app.__render(); await settle();
+  assert.ok(/data-ot="send" disabled>Send and close</.test(view._html), 'Send disabled');
+  assert.ok(view._html.includes(`id="ot-why">${DECLINE_NO_EMAIL.replace(/&/g, '&amp;')}</div>`), 'the OT3 line, shown');
+  assert.equal(DECLINE_NO_EMAIL, 'No email on this lead. Close it under Lost or dead → Out of area.');
+  app.__declineDrafts().clear();
+  await leaveDeclineApi();
+});
+
+await check('D137 OT5: Send and close posts lead_close {LOST, OUT-OF-AREA, note null, email {to, cc[], subject, body}}; the lead badges "declined by email" with no Undo', async () => {
+  const { snapshot, posted } = await declineApi({ name: 'Kevin', role: 'sales' });
+  const l = openRental(snapshot);
+  app.__declineDrafts().clear();
+  await renderRoute(`#/lead/${l.lead}`);
+  await fireOn('click', fakeTarget('[data-sheet]', { dataset: { sheet: 'lead-decline', id: l.lead } }));
+  await settle();
+  await fireOn('input', fakeTarget('[data-ot-field]', { dataset: { otField: 'cc' }, value: 'boss@example.com, ops@example.com' }));
+  await fireOn('click', fakeTarget('[data-ot]', { dataset: { ot: 'send' }, disabled: false }));
+  await settle();
+  const pre = declinePrefill(l);
+  assert.equal(posted.length, 1);
+  assert.deepEqual(posted[0], { action: 'lead_close', serial: null, payload: {
+    lead: l.lead, outcome: 'LOST', reason: 'OUT-OF-AREA', note: null,
+    email: { to: l.email, cc: ['boss@example.com', 'ops@example.com'], subject: DECLINE_SUBJECT, body: pre.body } } });
+  assert.ok(!JSON.stringify(posted[0]).match(/"(cost|rate|price|value)"/), 'no money key');
+  assert.equal(app.__ui().form, null, 'the sheet closes');
+  assert.ok(!app.__declineDrafts().has(l.lead), 'the draft is spent');
+  const out = await renderRoute(`#/lead/${l.lead}`);
+  assert.ok(out.includes('declined by email — closes at the next run'), 'the pending copy');
+  const ev = app.__state().pending.find((e) => e.action === 'lead_close' && e.payload.email);
+  assert.ok(ev && ev.result && ev.result.sent_at);
+  assert.ok(!out.includes(`data-sheet="undo" data-id="${ev.id}"`), 'OT6: no Undo on a sent decline');
+  await leaveDeclineApi();
+});
+
+await check('D137 OT5: a refused send leaves the sheet open with the message, the lead open, nothing pending', async () => {
+  const { snapshot, ctl } = await declineApi({ name: 'Kevin', role: 'sales' });
+  const l = openRental(snapshot);
+  app.__declineDrafts().clear();
+  await renderRoute(`#/lead/${l.lead}`);
+  await fireOn('click', fakeTarget('[data-sheet]', { dataset: { sheet: 'lead-decline', id: l.lead } }));
+  await settle();
+  ctl.refuse = 'Resend refused the send (422): The to address is invalid';
+  const before = app.__state().pending.length;
+  await fireOn('click', fakeTarget('[data-ot]', { dataset: { ot: 'send' }, disabled: false }));
+  await settle();
+  assert.equal(app.__state().pending.length, before, 'nothing pending');
+  assert.deepEqual(app.__ui().form, { kind: 'lead-decline', id: l.lead, arg: null }, 'the sheet stays open');
+  assert.ok(view._html.includes('Not sent — Event rejected (500): Resend refused the send (422): The to address is invalid. The lead is still open.'), 'the message');
+  assert.ok(/data-ot="send">Send and close</.test(view._html), 'and Send is back on to try again');
+  app.__declineDrafts().clear();
+  await leaveDeclineApi();
+});
+
+await check('D137 OT6: a plain lead_close (the chip path) keeps its Undo; a sent decline never draws one', async () => {
+  const id = 'L1005';
+  const plain = { id: '2026-11-30T14:00:00.000Z:aaaaaa', ts: '2026-11-30T14:00:00.000Z', actor: 'Kevin', role: 'sales', action: 'lead_close', serial: null,
+    payload: { lead: id, outcome: 'LOST', reason: 'OUT-OF-AREA', note: null } };
+  const sentEv = { id: '2026-11-30T14:05:00.000Z:bbbbbb', ts: '2026-11-30T14:05:00.000Z', actor: 'Kevin', role: 'sales', action: 'lead_close', serial: null,
+    payload: { lead: id, outcome: 'LOST', reason: 'OUT-OF-AREA', note: null, email: { to: 'x@example.com', cc: [], subject: 's', body: 'b' } },
+    result: { sent_at: '2026-11-30T14:05:00.000Z', by: 'Kevin', to: 'x@example.com', subject: 's' } };
+  await declineApi({ name: 'Kevin', role: 'sales' }, [plain, sentEv]);
+  const out = await renderRoute(`#/lead/${id}`);
+  assert.ok(out.includes('closing as LOST — Out of area'), 'the chip close reads its caption');
+  assert.ok(out.includes('declined by email — closes at the next run'));
+  assert.ok(out.includes(`data-sheet="undo" data-id="${plain.id}"`), 'plain close: Undo');
+  assert.ok(!out.includes(`data-sheet="undo" data-id="${sentEv.id}"`), 'sent decline: none');
+  await leaveDeclineApi();
+});
+
 console.log(`\n${passed} checks passed.`);

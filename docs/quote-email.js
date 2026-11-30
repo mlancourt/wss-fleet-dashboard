@@ -261,6 +261,40 @@ function noteHtml(note) {
     .map((p) => `<p style="margin:0 0 14px 0;line-height:1.5">${esc(p).replace(/\n/g, '<br>')}</p>`).join('');
 }
 
+/* ---- the email's frame, shared by the quote (D83) and the out-of-territory decline (D137) ----
+ * Lifted out of renderQuoteEmail unchanged (its output is byte for byte what it was) so the decline
+ * reuses the banner, the signature block and the shell rather than copying them. */
+const BRAND_RED = '#B71C1C';
+
+/** The outer tables around the rows; `after` sits under them (the quote's open pixel, or nothing). */
+function emailShell(rows, after = '') {
+  return `<!doctype html>
+<html><body style="margin:0;padding:0;background:#f4f4f4">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f4f4"><tr><td align="center" style="padding:16px 8px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:640px;background:#ffffff;font-family:Helvetica,Arial,sans-serif;color:#1a1a1a">
+${rows}
+</table>
+</td></tr></table>
+${after}
+</body></html>`;
+}
+
+/** The WSS banner row (spec v1.1 §3 step 4): the image when there is a URL, the name in white otherwise. */
+function bannerRowHtml(bannerUrl, business) {
+  const name = (business && business.name) || 'Wisconsin Scrub & Sweep';
+  return `  <tr><td style="padding:0;background:${BRAND_RED}">${bannerUrl
+    ? `<img src="${esc(bannerUrl)}" width="600" alt="${esc(name)}" style="display:block;width:100%;max-width:600px;height:auto;border:0;color:#ffffff;font-size:18px;font-weight:bold">`
+    : `<div style="color:#ffffff;padding:14px 18px;font-size:18px;font-weight:bold">${esc(name)}</div>`}</td></tr>`;
+}
+
+/** The signature row: signatureLines(), the name bold and the mailbox a mailto link. */
+function signatureRowHtml(sender, business) {
+  const s = sender || {};
+  return `  <tr><td style="padding:0 18px 16px 18px;font-size:15px;line-height:1.5">
+    ${signatureLines(s, business).map((x, i) => (i === 0 ? `<strong>${esc(x)}</strong>` : x === s.mailbox ? `<a href="mailto:${esc(x)}" style="color:${BRAND_RED}">${esc(x)}</a>` : esc(x))).join('<br>')}
+  </td></tr>`;
+}
+
 /**
  * q = { number, date, expires, valid_days, customer, contact, to, subject,
  *       sender: {name, mailbox, phone}, lines, tax, tax_rate, note,
@@ -311,13 +345,7 @@ export function renderQuoteEmail(q) {
         <td style="padding:6px;text-align:right;white-space:nowrap;font-size:14px${strong ? ';font-weight:bold' : ''}">${esc(value)}</td>
       </tr>`;
 
-  const html = `<!doctype html>
-<html><body style="margin:0;padding:0;background:#f4f4f4">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f4f4"><tr><td align="center" style="padding:16px 8px">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:640px;background:#ffffff;font-family:Helvetica,Arial,sans-serif;color:#1a1a1a">
-  <tr><td style="padding:0;background:${red}">${q.banner_url
-    ? `<img src="${esc(q.banner_url)}" width="600" alt="${esc((q.business && q.business.name) || 'Wisconsin Scrub & Sweep')}" style="display:block;width:100%;max-width:600px;height:auto;border:0;color:#ffffff;font-size:18px;font-weight:bold">`
-    : `<div style="color:#ffffff;padding:14px 18px;font-size:18px;font-weight:bold">${esc((q.business && q.business.name) || 'Wisconsin Scrub & Sweep')}</div>`}</td></tr>
+  const html = emailShell(`${bannerRowHtml(q.banner_url, q.business)}
   <tr><td style="padding:18px 18px 4px 18px;font-size:13px;color:#555">
     QUOTE <strong style="color:#1a1a1a">${esc(number)}</strong> · ${esc(longDate(q.date))} · valid through ${esc(longDate(q.expires))}
   </td></tr>
@@ -338,15 +366,10 @@ export function renderQuoteEmail(q) {
   <tr><td align="center" style="padding:22px 18px">
     <a href="${esc(pdf)}" style="display:inline-block;background:${red};color:#ffffff;text-decoration:none;font-weight:bold;font-size:16px;padding:14px 22px;border-radius:6px">View / download quote (PDF)</a>
   </td></tr>
-  <tr><td style="padding:0 18px 16px 18px;font-size:15px;line-height:1.5">
-    ${signatureLines(sender, q.business).map((x, i) => (i === 0 ? `<strong>${esc(x)}</strong>` : x === sender.mailbox ? `<a href="mailto:${esc(x)}" style="color:${red}">${esc(x)}</a>` : esc(x))).join('<br>')}
-  </td></tr>
+${signatureRowHtml(sender, q.business)}
   <tr><td style="padding:12px 18px 6px 18px;font-size:11px;line-height:1.5;color:#777;border-top:1px solid #e6e6e6">${quoteTerms(q.business).map((p) => `<p style="margin:0 0 8px 0">${esc(p)}</p>`).join('')}</td></tr>
-  <tr><td align="center" style="padding:4px 18px 18px 18px;font-size:12px;color:#555">${esc(FOOTER_LINE)}</td></tr>
-</table>
-</td></tr></table>
-${q.pixel_url ? `<img src="${esc(q.pixel_url)}" width="1" height="1" alt="" style="display:block;border:0;width:1px;height:1px">` : ''}
-</body></html>`;
+  <tr><td align="center" style="padding:4px 18px 18px 18px;font-size:12px;color:#555">${esc(FOOTER_LINE)}</td></tr>`,
+  q.pixel_url ? `<img src="${esc(q.pixel_url)}" width="1" height="1" alt="" style="display:block;border:0;width:1px;height:1px">` : '');
 
   const pad = (s, n) => (s.length >= n ? s : s + ' '.repeat(n - s.length));
   const textLines = blocks.map((r) => [r.title, ...r.detail.map((d) => `  ${d.text}`), `  ${r.qty} x ${fmtCents(r.rate)} = ${fmtCents(r.amount)}`].join('\n'));
@@ -373,4 +396,50 @@ ${q.pixel_url ? `<img src="${esc(q.pixel_url)}" width="1" height="1" alt="" styl
   ].join('\n');
 
   return { html, text, totals: t };
+}
+
+/* ---- D137 — the out-of-territory decline ---------------------------------
+ * A rental request from outside the delivery area: a short, kind no and an
+ * offer to quote a purchase, sent from the rep's mailbox as the lead closes
+ * LOST / OUT-OF-AREA. ONE template for two callers, like the quote: the lead
+ * page's sheet previews it and the Worker sends it (preview = send). No PDF,
+ * no link, no pixel, no number. The rep's signature is NOT in the message box —
+ * the render appends the quote's signature row, under the quote's banner.
+ */
+export const DECLINE_SUBJECT = 'Your rental request — Wisconsin Scrub & Sweep';
+export const DECLINE_PLACE_MAX = 40;
+export const DECLINE_PLACE_FALLBACK = 'your location';
+
+/** The place the email names: the lead's `site` when it is set, has no digit and is ≤ 40 characters; else "your location". */
+export function declinePlace(site) {
+  const s = typeof site === 'string' ? site.trim() : '';
+  return s && !/\d/.test(s) && s.length <= DECLINE_PLACE_MAX ? s : DECLINE_PLACE_FALLBACK;
+}
+
+/** lead → {subject, body}: the sheet's pre-fill, editable before it sends. */
+export function declinePrefill(lead) {
+  const l = lead || {};
+  const first = String(l.contact == null ? '' : l.contact).trim().split(/\s+/)[0] || '';
+  const body = [
+    first ? `Hi ${first},` : 'Hello,',
+    '',
+    `Thanks for reaching out about a rental. Unfortunately ${declinePlace(l.site)} is outside our local rental delivery area, so we're not able to help with this one. Sorry about that.`,
+    '',
+    "If you're ever looking to purchase a machine, we'd be glad to put a quote together. We sell and ship new and used Factory Cat and Kodiak scrubbers and sweepers. Just reply to this email.",
+  ].join('\n');
+  return { subject: DECLINE_SUBJECT, body };
+}
+
+/**
+ * {body, sender, banner_url?, business?} → {html, text}. The body is plain text: escaped, blank
+ * lines → paragraphs (the quote note's rule). The banner on top and the signature under the
+ * message are the quote email's own rows.
+ */
+export function renderDeclineEmail({ body, sender, banner_url = null, business = null } = {}) {
+  const s = sender || {};
+  const html = emailShell(`${bannerRowHtml(banner_url, business)}
+  <tr><td style="padding:18px 18px 0 18px;font-size:15px">${noteHtml(body)}</td></tr>
+${signatureRowHtml(s, business)}`);
+  const text = [String(body || '').trim(), '', signatureLines(s, business).join('\n')].join('\n');
+  return { html, text };
 }

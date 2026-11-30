@@ -38,9 +38,15 @@
  *   - this file now imports: pdf-lib (via quote-pdf.js) and the email template
  *     shared with the page (../docs/quote-email.js). A dashboard paste-deploy
  *     needs the bundle: `npx wrangler deploy --dry-run --outdir dist`.
+ *
+ * D137 (2026-11-30) — the second action acted on here: a `lead_close` carrying an
+ * `email` block (LOST / OUT-OF-AREA, sales + owner) sends the out-of-territory
+ * decline through the quote's own Resend path, and only then stores the event
+ * with `result {sent_at, by, to, subject}`. A `lead_close` without `email` is
+ * stored exactly as before. A sent one has no Undo.
  */
 
-import { renderQuoteEmail, quoteTotals, defaultSubject, QUOTE_LINE_KINDS, NUMBER_PLACEHOLDER, DEFAULT_VALID_DAYS, BANNER_PATH, safeListingUrl, RENTAL_TERMS } from '../docs/quote-email.js';
+import { renderQuoteEmail, quoteTotals, defaultSubject, QUOTE_LINE_KINDS, NUMBER_PLACEHOLDER, DEFAULT_VALID_DAYS, BANNER_PATH, safeListingUrl, RENTAL_TERMS, renderDeclineEmail } from '../docs/quote-email.js';
 import { overlayLeads } from '../docs/quotes.js';
 import { renderQuotePdf } from './quote-pdf.js';
 
@@ -157,7 +163,7 @@ const DRIVERS = new Set(['Matt', 'Kevin', 'Josh', 'Zac']);
 const LEAD_STAGES = new Set(['RECEIVED', 'CONTACTED', 'QUOTED', 'DEMO-SCHEDULED', 'DEMO-DONE', 'PO-RECEIVED', 'INVOICED']);   // +PO-RECEIVED, D55
 const LEAD_SOURCES = new Set(['WEB-FORM', 'PAID-SEARCH', 'PHONE', 'EMAIL', 'WALK-IN', 'REFERRAL', 'OUTBOUND', 'SERVICE-UPSELL', 'MACHINIO', 'WEB-CHAT', 'VOICEMAIL']);   // WEB-CHAT: D82 · VOICEMAIL: D123 (Wren, voicemail intake)
 const LEAD_INTERESTS = new Set(['SALE-NEW', 'SALE-USED', 'RENTAL', 'SERVICE', 'PARTS']);
-const LOST_REASONS = new Set(['PRICE', 'COMPETITOR', 'NO-BUDGET', 'TIMING', 'OTHER']);
+const LOST_REASONS = new Set(['PRICE', 'COMPETITOR', 'NO-BUDGET', 'TIMING', 'OUT-OF-AREA', 'OTHER']);   // OUT-OF-AREA: D137
 const LEAD_OUTCOMES = new Set(['LOST', 'DEAD', 'SPAM']);  // WON is reached by moving to INVOICED, not by closing; SPAM (D84) = never a lead
 const ASSIGNEES = new Set(['Kevin', 'Matt']);
 // D88 — parts orders (Parts-Site-Spec §2/§3). The engine ships the same lists in
@@ -365,6 +371,11 @@ const MAX_QUOTE_OPTIONS = 40;                     // per machine line
 const MAX_QUOTE_UNIT = 10000000;
 const MAX_CC = 5;
 const QUOTE_KEYS = new Set(['lead', 'to', 'cc', 'subject', 'lines', 'tax', 'note', 'valid_days']);
+// D137 — the out-of-territory decline: the only reason an email may ride on, and the email block's keys.
+const DECLINE_REASON = 'OUT-OF-AREA';
+const DECLINE_EMAIL_KEYS = new Set(['to', 'cc', 'subject', 'body']);
+const MAX_DECLINE_SUBJECT = 200;
+const MAX_DECLINE_BODY = 4000;
 const QUOTE_LINE_KEYS = new Set(['kind', 'key', 'description', 'model', 'qty', 'unit', 'options', 'list', 'discount', 'note', 'listing',
   'term', 'stock']);   // v1.1: list/discount/note · v1.3: listing · D100: term (rental; `list` = the matrix rate), stock (addon)
 const MAX_LINE_NOTE = 300;
@@ -830,6 +841,10 @@ async function crewEvent({ request, me, env }) {
   }
   // D83: the one action acted on here — it sends an email, and only then is stored.
   if (action === 'quote_send') return quoteSend({ request, env, me, raw: body.payload });
+  // D137: the other one — a lead_close carrying an `email` block sends the decline first.
+  if (action === 'lead_close' && body.payload && typeof body.payload === 'object' && !Array.isArray(body.payload) && body.payload.email != null) {
+    return leadDecline({ env, me, raw: body.payload, serial });
+  }
   const payload = cleanPayload(action, body.payload, me.role, serial);
   if (action === 'unit_listing') {
     // D131: the serial rides in the payload (the spec's shape); the top-level
@@ -1872,6 +1887,8 @@ async function crewUndoEvent({ env, me, rawId }) {
   // D83: the email already went. Deleting the event would only hide a quote the
   // customer is holding — the confirm sheet before Send is the valve.
   if (stored.action === 'quote_send') throw httpError(403, 'a sent quote cannot be undone — the email already went');
+  // D137 OT6: the same for a decline — the customer already has the email.
+  if (stored.action === 'lead_close' && stored.result && stored.result.sent_at) throw httpError(403, 'a sent decline cannot be undone — the email already went');
 
   await env.FLEET_KV.delete(key);
   return json({ ok: true, id: bare });
@@ -2159,6 +2176,28 @@ function centralDate(offsetDays = 0, now = new Date()) {
   return new Date(Date.UTC(y, m - 1, d + offsetDays)).toISOString().slice(0, 10);
 }
 
+/** One email address under the quote's rules — shared by quote_send and the D137 decline. */
+function cleanAddress(v, field) {
+  if (v == null || v === '') throw httpError(400, `${field} is required`);
+  if (typeof v !== 'string') throw httpError(400, `${field} must be a string`);
+  const t = v.trim();
+  if (!t) throw httpError(400, `${field} is required`);
+  if (t.length > 200) throw httpError(400, `${field} is too long (max 200)`);
+  if (!EMAIL_RE.test(t)) throw httpError(400, `${field} is not an email address`);
+  return t;
+}
+
+/** A cc list under the quote's rules: absent = [], a list of ≤ MAX_CC addresses. */
+function cleanCc(v, field = 'cc') {
+  const ccIn = v == null ? [] : v;
+  if (!Array.isArray(ccIn)) throw httpError(400, `${field} must be a list`);
+  if (ccIn.length > MAX_CC) throw httpError(400, `${field} is limited to ${MAX_CC}`);
+  return ccIn.map((c, i) => cleanAddress(c, `${field}[${i}]`));
+}
+
+/** The email banner's URL: the Tracker's Pages origin serves it (the Worker hosts no static assets). */
+const bannerUrl = (env) => `${String(env.PAGES_ORIGIN || 'https://fleet.wisconsinscrubandsweep.com').replace(/\/+$/, '')}/${BANNER_PATH}`;
+
 /**
  * The payload, cleaned. Shape + bounds only, plus the one catalog lookup the
  * spec asks for: a machine line naming a `key` gets its title / model / list
@@ -2183,19 +2222,11 @@ function cleanQuote(p, catalog) {
     if (v > MAX_QUOTE_UNIT) throw httpError(400, `${field} is out of range`);
     return Math.round(v * 100) / 100;
   };
-  const email = (v, field) => {
-    const t = str(v, 200, field, true);
-    if (!EMAIL_RE.test(t)) throw httpError(400, `${field} is not an email address`);
-    return t;
-  };
 
   const lead = str(p.lead, 16, 'lead', true).toUpperCase();
   if (!LEAD_ID_RE.test(lead)) throw httpError(400, 'bad lead');
-  const to = email(p.to, 'to');
-  const ccIn = p.cc == null ? [] : p.cc;
-  if (!Array.isArray(ccIn)) throw httpError(400, 'cc must be a list');
-  if (ccIn.length > MAX_CC) throw httpError(400, `cc is limited to ${MAX_CC}`);
-  const cc = ccIn.map((c, i) => email(c, `cc[${i}]`));
+  const to = cleanAddress(p.to, 'to');
+  const cc = cleanCc(p.cc);
   const subject = str(p.subject, 200, 'subject', false);
   const note = str(p.note, 4000, 'note', false);
   if (p.tax != null && typeof p.tax !== 'boolean') throw httpError(400, 'tax must be true or false');
@@ -2349,14 +2380,14 @@ function cleanQuote(p, catalog) {
   return { lead, to, cc, subject, lines, tax, note, valid_days };
 }
 
-/** The lead row from the CURRENT snapshot (spec §3 rejects): it must exist and be OPEN. */
-async function quoteLead(env, id) {
+/** The lead row from the CURRENT snapshot (spec §3 rejects): it must exist and be OPEN. `verb` words the refusal. */
+async function quoteLead(env, id, verb = 'quote an open lead') {
   const raw = await env.FLEET_KV.get('snapshot');
   if (!raw) throw httpError(503, 'no snapshot published yet');
   const doc = parseSnapshot(raw);
   const l = Array.isArray(doc.leads) ? doc.leads.find((x) => x && x.lead === id) : null;
   if (!l) throw httpError(400, `lead ${id} is not on the board`);
-  if (l.status !== 'OPEN') throw httpError(400, `lead ${id} is ${l.status} — quote an open lead`);
+  if (l.status !== 'OPEN') throw httpError(400, `lead ${id} is ${l.status} — ${verb}`);
   return l;
 }
 
@@ -2406,7 +2437,7 @@ async function quoteSend({ request, env, me, raw }) {
     to: p.to, sender, lines: p.lines, tax: p.tax, tax_rate: totals.tax_rate, note: p.note, business, listings, photos,
     pdf_url: `${origin}/q/${token}.pdf`, pixel_url: `${origin}/q/${token}/o.gif`,
     // v1.1 §3 step 4: the banner is served by the Tracker's Pages origin (the Worker hosts no static assets).
-    banner_url: `${String(env.PAGES_ORIGIN || 'https://fleet.wisconsinscrubandsweep.com').replace(/\/+$/, '')}/${BANNER_PATH}`,
+    banner_url: bannerUrl(env),
   };
 
   let pdf;
@@ -2425,7 +2456,7 @@ async function quoteSend({ request, env, me, raw }) {
       text: mail.text,
       headers: { 'X-WSS-Quote': number },
       tags: [{ name: 'quote', value: number }],
-    }, token);
+    }, `quote-${token}`);
   } catch (err) {
     // Release the number — but only if nobody took the next one meanwhile.
     const cur = await env.FLEET_KV.get('quote:seq');
@@ -2462,8 +2493,9 @@ async function quoteSend({ request, env, me, raw }) {
   return json(event, 201);
 }
 
-/** POST https://api.resend.com/emails → the Resend id, or a 500 carrying Resend's own message. */
-async function sendViaResend(env, mail, token) {
+/** POST https://api.resend.com/emails → the Resend id, or a 500 carrying Resend's own message.
+ *  The ONE Resend client in this file: quote_send (D83) and the lead decline (D137) both send through it. */
+async function sendViaResend(env, mail, idempotencyKey) {
   let res;
   try {
     res = await fetch('https://api.resend.com/emails', {
@@ -2471,7 +2503,7 @@ async function sendViaResend(env, mail, token) {
       headers: {
         Authorization: `Bearer ${env.RESEND_API_KEY}`,
         'Content-Type': 'application/json',
-        'Idempotency-Key': `quote-${token}`,       // a retried request is one email, not two
+        'Idempotency-Key': idempotencyKey,          // a retried request is one email, not two
       },
       body: JSON.stringify(mail),
     });
@@ -2485,6 +2517,78 @@ async function sendViaResend(env, mail, token) {
     throw httpError(500, `Resend refused the send (${res.status}): ${typeof why === 'string' ? why : 'no reason given'}`);
   }
   return body && typeof body.id === 'string' ? body.id : null;
+}
+
+/**
+ * POST /api/event {action: lead_close, payload.email} — D137, the out-of-territory decline.
+ * Send, THEN store (the quote's rule, D83): every refusal first (role, sender, config, shape,
+ * the lead OPEN in the current snapshot), then Resend with From / Reply-To / Bcc = the sender,
+ * then the event with `result`. A refused send stores nothing and closes nothing. The Worker
+ * holds no rule about which leads may be declined — OT2 (rentals only) is the page's.
+ */
+async function leadDecline({ env, me, raw, serial }) {
+  if (me.role !== 'sales' && me.role !== 'owner') throw httpError(403, `role ${me.role} cannot send a decline`);
+  const sender = senderFor(env, me.name);
+  if (!sender) throw httpError(403, `no sending mailbox set up for ${me.name} — ask Matt (SENDERS)`);
+  if (!env.RESEND_API_KEY) throw httpError(503, 'email is not configured on this Worker yet (RESEND_API_KEY)');
+  const close = cleanPayload('lead_close', raw, me.role, serial);
+  if (close.outcome !== 'LOST' || close.reason !== DECLINE_REASON) {
+    throw httpError(400, `an email rides only on a LOST / ${DECLINE_REASON} close`);
+  }
+  const email = cleanDeclineEmail(raw.email);
+  await quoteLead(env, close.lead, 'decline an open lead');
+
+  const mail = renderDeclineEmail({ body: email.body, sender, banner_url: bannerUrl(env) });
+  await sendViaResend(env, {
+    from: `${sender.name} <${sender.mailbox}>`,
+    to: [email.to],
+    cc: email.cc.length ? email.cc : undefined,
+    bcc: [sender.mailbox],
+    reply_to: sender.mailbox,
+    subject: email.subject,
+    html: mail.html,
+    text: mail.text,
+    headers: { 'X-WSS-Lead': close.lead },
+    tags: [{ name: 'lead-decline', value: close.lead }],
+  }, `lead-decline-${close.lead}-${await declineDigest(email)}`);
+
+  const sent_at = new Date().toISOString();
+  const id = `${sent_at}:${rand6()}`;
+  const event = {
+    id, ts: sent_at, actor: me.name, role: me.role, action: 'lead_close', serial,
+    payload: { ...close, email },
+    result: { sent_at, by: me.name, to: email.to, subject: email.subject },
+  };
+  await env.FLEET_KV.put(`evt:${id}`, JSON.stringify(event));
+  await pokeEngine(env, 'lead_close');
+  return json(event, 201);
+}
+
+/** D137: the decline's email block — {to, cc, subject, body} and nothing else. */
+function cleanDeclineEmail(e) {
+  if (!e || typeof e !== 'object' || Array.isArray(e)) throw httpError(400, 'email must be an object');
+  for (const k of Object.keys(e)) if (!DECLINE_EMAIL_KEYS.has(k)) throw httpError(400, `email does not take ${k}`);
+  const text = (v, max, field) => {
+    if (typeof v !== 'string' || !v.trim()) throw httpError(400, `${field} is required`);
+    const t = v.trim();
+    if (t.length > max) throw httpError(400, `${field} is too long (max ${max})`);
+    return t;
+  };
+  return {
+    to: cleanAddress(e.to, 'email.to'),
+    cc: cleanCc(e.cc, 'email.cc'),
+    subject: text(e.subject, MAX_DECLINE_SUBJECT, 'email.subject'),
+    body: text(e.body, MAX_DECLINE_BODY, 'email.body'),
+  };
+}
+
+/** D137: sixteen hex of SHA-256 over the email as sent. The idempotency key carries it, so an identical
+ *  retry is still one email, and an edited retry after a refused send is not a 409 from Resend for 24 hours
+ *  (Resend refuses a reused key whose payload changed). */
+async function declineDigest(email) {
+  const bytes = new TextEncoder().encode(JSON.stringify([email.to, email.cc, email.subject, email.body]));
+  const hash = await crypto.subtle.digest('SHA-256', bytes);
+  return [...new Uint8Array(hash)].slice(0, 8).map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
 /** Read-modify-write the live stamps. Value AND metadata, so /api/data reads them off one list call. */

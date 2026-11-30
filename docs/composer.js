@@ -16,6 +16,7 @@
 import {
   renderQuoteEmail, quoteTotals, fmtUsd, defaultSubject, NUMBER_PLACEHOLDER, esc, BANNER_PATH,
   DEFAULT_VALID_DAYS, TAX_NOTE_LINE, TAX_EXEMPT_LINE, RENTAL_TERMS, TERM_LABEL, TERM_SHORT, SHORT_TERMS,
+  declinePrefill, renderDeclineEmail,
 } from './quote-email.js';
 
 export const BRAND_CHIPS = ['Factory Cat', 'Kodiak', 'Tomcat', 'other', 'Used', 'Rentals'];   // D100: Rentals narrows to the rental listings · D136: Used to the used units
@@ -717,5 +718,81 @@ export function composerView(draft, lead, cat, opts = {}) {
       <button type="button" class="btn ghost sm" data-qc="discard">Discard this quote</button>
     </section>
     ${barHtml(draft, catalog)}
+  </div>`;
+}
+
+/* ============================================= D137 — out of territory ==
+ * The lead page's "Out of territory" sheet, under Close it out: the composer's
+ * To / Cc / Subject fields, a plain-text Message pre-filled from the shared
+ * template, the preview drawn by the SAME render the Worker sends with, and
+ * one button. Send IS the confirm (OT6) — the email goes and the lead closes
+ * LOST / OUT-OF-AREA at the next run, as one act. Drafts are page memory.
+ */
+export const DECLINE_REASON = 'OUT-OF-AREA';
+export const DECLINE_NO_EMAIL = 'No email on this lead. Close it under Lost or dead → Out of area.';
+export const DECLINE_MAX_CC = 5;
+
+/** OT2: sales + owner, an OPEN RENTAL lead, and only when the SNAPSHOT's own `lost_reasons` carries OUT-OF-AREA
+ *  (never the page's fallback list) — a page ahead of the engine never offers a close the engine would refuse. */
+export function canDecline(lead, role, summary) {
+  const reasons = summary && Array.isArray(summary.lost_reasons) ? summary.lost_reasons : [];
+  return (role === 'sales' || role === 'owner') && !!lead && lead.status === 'OPEN' && lead.interest === 'RENTAL'
+    && reasons.includes(DECLINE_REASON);
+}
+
+/** A fresh sheet: To = the lead's email, Cc empty, the OT4 subject and message. */
+export function newDeclineDraft(lead) {
+  const { subject, body } = declinePrefill(lead);
+  return { to: String((lead && lead.email) || '').trim(), cc: '', subject, body, sending: false, error: null };
+}
+
+/** The one thing stopping Send, or null. No valid To → the OT3 line, word for word. */
+export function declineProblem(d) {
+  if (!EMAIL_RE.test(String(d.to || '').trim())) return DECLINE_NO_EMAIL;
+  const cc = ccList(d);
+  const bad = cc.find((c) => !EMAIL_RE.test(c));
+  if (bad) return `"${bad}" in Cc isn't an email address.`;
+  if (cc.length > DECLINE_MAX_CC) return `Cc takes ${DECLINE_MAX_CC} addresses at most.`;
+  if (!String(d.subject || '').trim()) return 'The email needs a subject.';
+  if (!String(d.body || '').trim()) return 'The email needs a message.';
+  return null;
+}
+
+/** OT5: the lead_close the sheet sends. The Worker sends the email, then stores this with `result`. */
+export function declinePayload(d, lead) {
+  return {
+    lead: lead.lead, outcome: 'LOST', reason: DECLINE_REASON, note: null,
+    email: { to: String(d.to || '').trim(), cc: ccList(d), subject: String(d.subject || '').trim(), body: String(d.body || '').trim() },
+  };
+}
+
+/** The email as it will arrive — renderDeclineEmail, the Worker's own function. `sender` = GET /api/catalog's. */
+export function declinePreviewHtml(d, sender) {
+  const { html } = renderDeclineEmail({ body: d.body, sender, banner_url: BANNER_PATH });
+  const body = /<body[^>]*>([\s\S]*)<\/body>/i.exec(html);
+  return `<div class="qc-preview">${body ? body[1] : html}</div>`;
+}
+
+/** The sheet. Keystrokes update the draft and redraw only #ot-preview / #ot-why / the button (app.js). */
+export function declineSheetHtml(d, sender) {
+  const problem = declineProblem(d);
+  return `
+  <div class="qc ot" id="ot">
+    <section class="card qc-sec">
+      <label>To<input data-ot-field="to" type="email" inputmode="email" autocomplete="off" value="${attr(d.to)}" placeholder="customer@company.com"></label>
+      <label>Cc<input data-ot-field="cc" type="text" inputmode="email" autocomplete="off" value="${attr(d.cc)}" placeholder="optional — comma between addresses"></label>
+      <label>Subject<input data-ot-field="subject" type="text" maxlength="200" value="${attr(d.subject)}"></label>
+      <label>Message<textarea data-ot-field="body" rows="10" maxlength="4000">${esc(d.body)}</textarea></label>
+      <div class="form-note">Plain words. Your signature goes under it, as on a quote.</div>
+    </section>
+    <div class="qc-subj"><span>Preview</span> as it will arrive</div>
+    <div id="ot-preview">${declinePreviewHtml(d, sender)}</div>
+    ${d.error ? `<div class="alert">⚠️ ${esc(d.error)}</div>` : ''}
+    <div class="actions row">
+      <button class="btn" type="button" data-ot="send"${problem || d.sending ? ' disabled' : ''}>${d.sending ? 'Sending…' : 'Send and close'}</button>
+      <button class="btn ghost" type="button" data-sheet-close="1"${d.sending ? ' disabled' : ''}>Cancel</button>
+    </div>
+    <div class="form-note ot-why" id="ot-why"${problem ? '' : ' hidden'}>${esc(problem || '')}</div>
+    <div class="form-note">It goes out now, from your mailbox, and can't be unsent. The lead closes as Lost · Out of area at the next run.</div>
   </div>`;
 }

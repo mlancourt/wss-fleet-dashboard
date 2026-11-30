@@ -67,6 +67,7 @@ export const INTEREST_LABEL = {
 export const REASON_LABEL = {
   PRICE: 'Price', COMPETITOR: 'Competitor', 'NO-BUDGET': 'No budget',
   TIMING: 'Timing', OTHER: 'Other', SILENT: 'Went silent', WON: 'Won',
+  'OUT-OF-AREA': 'Out of area',   // D137: the Lost sheet's chip and every caption; the engine ships the value in lost_reasons
 };
 
 /* --------------------------------------------------------- runtime options --
