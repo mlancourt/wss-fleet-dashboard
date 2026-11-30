@@ -569,7 +569,7 @@ await check('D88: a parts order is a doc record — doc_detach and POST /api/doc
   assert.ok(res.status === 201 || res.status === 200, `upload against P1001: ${res.status}`);
 });
 
-await check('D88: /api/data — service loses parts value (+ money_fields) and the pending value; owner/sales keep it', async () => {
+await check('2026-11-30 (Matt: service sees every figure but commissions): /api/data — service KEEPS parts value, stats.money and the pending value; only money_fields goes', async () => {
   const pub = await worker.fetch(new Request('https://w.example/api/admin/publish', {
     method: 'POST', headers: { 'X-Admin-Secret': env.ADMIN_SECRET, 'Content-Type': 'application/json' },
     body: JSON.stringify({ meta: { schema_version: 7 },
@@ -583,13 +583,12 @@ await check('D88: /api/data — service loses parts value (+ money_fields) and t
   };
   const svc = await read('service');
   const row = svc.body.snapshot.parts_orders[0];
-  assert.ok(!('value' in row), 'value stripped off the row');
+  assert.equal(row.value, 312.5, 'service keeps the value — a dollar figure, not commission');
   assert.ok(!('money_fields' in svc.body.snapshot.parts_summary), 'money_fields stripped');
-  assert.ok(!('money' in svc.body.snapshot.parts_summary.stats) && svc.body.snapshot.parts_summary.stats.windows['30d'].opened === 8, 'D103: stats.money stripped, stats.windows kept');
-  assert.ok(!/530\.9|1808\.65/.test(svc.text), 'D103: no strip figure in the raw bytes');
+  assert.equal(svc.body.snapshot.parts_summary.stats.money['30d'].avg_value, 530.9, 'service keeps stats.money');
+  assert.equal(svc.body.snapshot.parts_summary.stats.windows['30d'].opened, 8, 'stats.windows kept');
   assert.equal(row.log.length, 1, 'the log survives');
-  assert.ok(svc.body.pending.filter((e) => e.action === 'parts_update').every((e) => !('value' in e.payload)), 'pending value stripped');
-  assert.ok(!/312\.5|"value":400/.test(svc.text), 'no figure in the raw bytes');
+  assert.ok(svc.body.pending.some((e) => e.action === 'parts_update' && e.payload.value === 400), 'the pending value rides as sent');
   for (const role of ['owner', 'sales']) {
     const b = (await read(role)).body;
     assert.equal(b.snapshot.parts_orders[0].value, 312.5, `${role} keeps the value`);
@@ -885,6 +884,114 @@ await check('D134: dispatch_done takes optional hours (every row kind), the same
 await check('D134: the work order LABOR rule is unchanged by the shared helper (same messages)', async () => {
   await refused('service', wo({ action: 'LABOR', work_order: 'W1003', who: 'Josh', hours: 0 }), 'zero', 400, 'hours must be 0.25–12');
   await refused('service', wo({ action: 'LABOR', work_order: 'W1003', who: 'Josh', hours: 1.3 }), 'step', 400, 'hours go in quarter-hour steps');
+});
+
+/* ===================================================== T-22 · T-24: auth + admin routes */
+
+const req = (method, path, { token, secret, body, headers = {} } = {}) => worker.fetch(new Request(`https://w.example${path}`, {
+  method,
+  headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(secret !== undefined ? { 'X-Admin-Secret': secret } : {}),
+    ...(body !== undefined && !(body instanceof Uint8Array) ? { 'Content-Type': 'application/json' } : {}), ...headers },
+  body: body === undefined ? undefined : (body instanceof Uint8Array ? body : JSON.stringify(body)),
+}), env);
+const ADMIN = env.ADMIN_SECRET;
+
+await check('T-22: a prototype-name token is a 401 on /api/data — Bearer and ?t= — never a property of the map', async () => {
+  await req('POST', '/api/admin/publish', { secret: ADMIN, body: { meta: { schema_version: 8 } } });
+  const names = ['__proto__', 'constructor', 'toString', 'hasOwnProperty', '__defineGetter__', '__lookupGetter__', 'propertyIsEnumerable', 'valueOf'];
+  for (const t of names) {
+    assert.equal((await req('GET', '/api/data', { token: t })).status, 401, `Bearer ${t}`);
+    assert.equal((await req('GET', `/api/data?t=${encodeURIComponent(t)}`)).status, 401, `?t=${t}`);
+  }
+  assert.equal((await req('GET', '/api/data', { token: TOK.owner })).status, 200, 'a real token still reads');
+});
+
+await check('T-24: admin events + ack — the list carries each event; ack deletes only the named ids, a newer event survives; [] / "evt:" → 400', async () => {
+  const { keys } = await env.FLEET_KV.list({ prefix: 'evt:' });
+  for (const k of keys) await env.FLEET_KV.delete(k.name);
+  const a = await ok('owner', { action: 'readiness', serial: '150074', payload: { readiness: 'READY', note: null } }, 'event a');
+  const b = await ok('owner', { action: 'readiness', serial: '150075', payload: { readiness: 'DOWN', note: 'leak' } }, 'event b');
+  const list = await (await req('GET', '/api/admin/events', { secret: ADMIN })).json();
+  assert.equal(list.count, 2);
+  assert.deepEqual(list.events.map((e) => e.id).sort(), [a.id, b.id].sort());
+  assert.ok(list.events.every((e) => e.key === `evt:${e.id}` && e.event.id === e.id));
+  const late = await ok('owner', { action: 'readiness', serial: '150076', payload: { readiness: 'READY', note: null } }, 'lands mid-run');
+  const ack = await req('POST', '/api/admin/events/ack', { secret: ADMIN, body: { ids: [a.id, `evt:${b.id}`] } });
+  assert.equal(ack.status, 200);
+  assert.equal((await ack.json()).deleted, 2);
+  const after = await (await req('GET', '/api/admin/events', { secret: ADMIN })).json();
+  assert.deepEqual(after.events.map((e) => e.id), [late.id], 'only the named ids went; the newer event survives');
+  for (const ids of [[], ['evt:'], [42], 'evt:x']) {
+    assert.equal((await req('POST', '/api/admin/events/ack', { secret: ADMIN, body: { ids } })).status, 400, `ids ${JSON.stringify(ids)}`);
+  }
+  assert.equal((await req('GET', '/api/admin/events', { secret: ADMIN })).status, 200);
+  await req('POST', '/api/admin/events/ack', { secret: ADMIN, body: { ids: [late.id] } });
+});
+
+await check('T-24: admin tokens — a bad role / shape / empty map → 400; the answer echoes no token; the replacement takes effect at once', async () => {
+  const fresh = 'freshtoken0000000000000000000001';
+  for (const [body, what] of [
+    [{ [fresh]: { name: 'Pat', role: 'admin' } }, 'bad role'],
+    [{ [fresh]: { name: '', role: 'sales' } }, 'no name'],
+    [{ short: { name: 'Pat', role: 'sales' } }, 'token too short'],
+    [{}, 'empty map'],
+    [[], 'an array'],
+  ]) assert.equal((await req('POST', '/api/admin/tokens', { secret: ADMIN, body })).status, 400, what);
+  assert.equal((await req('GET', '/api/data', { token: TOK.owner })).status, 200, 'a refused replace changes nothing');
+  const map = { ...Object.fromEntries(Object.entries(TOK).map(([role, t]) => [t, { name: role === 'owner' ? 'Matt' : role === 'sales' ? 'Kevin' : role === 'service' ? 'Josh' : 'Website-Chat', role }])), [fresh]: { name: ' Pat ', role: 'sales' } };
+  delete map[TOK.service];
+  const r = await req('POST', '/api/admin/tokens', { secret: ADMIN, body: map });
+  const text = await r.text();
+  assert.equal(r.status, 200);
+  for (const t of [...Object.values(TOK), fresh]) assert.ok(!text.includes(t), 'no token value in the answer');
+  assert.ok(text.includes('"Pat"'), 'names (trimmed) and roles only');
+  const me = await (await req('GET', '/api/data', { token: fresh })).json();
+  assert.deepEqual(me.me, { name: 'Pat', role: 'sales' }, 'the new token reads at once');
+  assert.equal((await req('GET', '/api/data', { token: TOK.service })).status, 401, 'a token left out is revoked');
+  map[TOK.service] = { name: 'Josh', role: 'service' };
+  delete map[fresh];
+  assert.equal((await req('POST', '/api/admin/tokens', { secret: ADMIN, body: map })).status, 200);
+});
+
+await check('T-24: admin doc — hash mismatch → 409 and NOTHING stored; > 10 MB → 413; put, read back, list, delete, then 404', async () => {
+  const { createHash } = await import('node:crypto');
+  const bytes = new TextEncoder().encode('%PDF-1.4 a fake work order for the admin route test');
+  const id = createHash('sha256').update(bytes).digest('hex').slice(0, 16);
+  const wrong = id.replace(/^./, (c) => (c === '0' ? '1' : '0'));
+  const pdf = { 'Content-Type': 'application/pdf', 'X-Doc-Name': 'wo.pdf' };
+  const mis = await req('PUT', `/api/admin/doc/${wrong}`, { secret: ADMIN, body: bytes, headers: pdf });
+  assert.equal(mis.status, 409);
+  assert.equal((await mis.json()).expected, id);
+  assert.equal(await env.FLEET_KV.get(`doc:${wrong}`), null, 'no bytes under the claimed id');
+  assert.equal(await env.FLEET_KV.get(`docmeta:${wrong}`), null, 'no meta either');
+  const big = new Uint8Array(10 * 1024 * 1024 + 1);
+  big.set(new TextEncoder().encode('%PDF-'));
+  assert.equal((await req('PUT', `/api/admin/doc/${id}`, { secret: ADMIN, body: big, headers: pdf })).status, 413, '10 MB + 1 byte');
+  assert.equal((await req('PUT', `/api/admin/doc/${id}`, { secret: ADMIN, body: bytes, headers: pdf })).status, 201);
+  const back = await req('GET', `/api/admin/doc/${id}`, { secret: ADMIN });
+  assert.equal(back.status, 200);
+  assert.deepEqual(new Uint8Array(await back.arrayBuffer()), bytes);
+  const docs = await (await req('GET', '/api/admin/docs', { secret: ADMIN })).json();
+  assert.ok(JSON.stringify(docs).includes(id), 'listed');
+  assert.equal((await req('DELETE', `/api/admin/doc/${id}`, { secret: ADMIN })).status, 200);
+  assert.equal((await req('GET', `/api/admin/doc/${id}`, { secret: ADMIN })).status, 404, 'gone');
+  assert.equal((await req('DELETE', `/api/admin/doc/${id}`, { secret: ADMIN })).status, 404, 'a second delete is a 404');
+});
+
+await check('T-24: a wrong, empty or missing admin secret is a 401 on every admin route', async () => {
+  const id = '0123456789abcdef';
+  const routes = [
+    ['POST', '/api/admin/publish', { meta: { schema_version: 8 } }], ['GET', '/api/admin/events'], ['POST', '/api/admin/events/ack', { ids: ['x'] }],
+    ['POST', '/api/admin/tokens', { [TOK.owner]: { name: 'Matt', role: 'owner' } }], ['GET', '/api/admin/docs'],
+    ['GET', `/api/admin/doc/${id}`], ['PUT', `/api/admin/doc/${id}`, new Uint8Array([1])], ['DELETE', `/api/admin/doc/${id}`],
+    ['POST', '/api/admin/catalog', {}], ['POST', '/api/admin/customers', {}], ['GET', `/api/admin/quotepdf/${'0'.repeat(32)}`],
+  ];
+  for (const [method, path, body] of routes) {
+    for (const secret of ['wrong-secret', '', undefined]) {
+      assert.equal((await req(method, path, { secret, body })).status, 401, `${method} ${path} secret=${JSON.stringify(secret)}`);
+    }
+    assert.equal((await req(method, path, { token: TOK.owner, body })).status, 401, `${method} ${path} with a crew token`);
+  }
 });
 
 console.log(`${passed} checks passed.`);

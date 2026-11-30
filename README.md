@@ -119,11 +119,17 @@ the money gate; that is Worker behaviour, proven by the curl check in
 
 ### The money gate (schema 5, spec §6) — not optional
 
-`GET /api/data` strips lead money **at the edge** for a `service` token, before
-the bytes leave the Worker: `value` and `potential_commission` off every
-`leads[]` row, plus `leads_summary.commission_rates`, `leads_summary.money_fields`
-and `scoreboard.money`. `insights` is untouched — `won_value` there is deal
-size, not anybody's pay — and so are **ticket** logs.
+`GET /api/data` strips **commission** data **at the edge** for a `service`
+token, before the bytes leave the Worker — and nothing else (Matt 2026-11-09,
+confirmed for the Worker 2026-11-30: service sees every figure except
+commissions): `potential_commission` off every `leads[]` row (plus any
+commission-named key `leads_summary.money_fields` declares),
+`leads_summary.commission_rates`, `leads_summary.money_fields` and
+`scoreboard.money`. Lead `value`, quote totals, parts `value`,
+`parts_summary.stats.money` and `insights` reach service as published, and so
+do **ticket** logs. A pending event's strings go through the engine's own
+commission rule (`worker/commission.js`, the port of `strip_commission`), so a
+"my comm on this is $225" note reads `[comm]` to a tech before the engine runs.
 
 **Lead logs are not stripped, and must not be.** v2.4 did strip them, because
 the engine was writing `value → $X` into that free text and shipping the

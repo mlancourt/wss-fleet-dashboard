@@ -184,7 +184,7 @@ import {
 /* ============================================================ 1. config ==== */
 
 // The Worker origin (API_BASE) lives in docs/api.js.
-const BUILD = '2026-11-30-d137';   // shown on gate screens so a phone report pins the build
+const BUILD = '2026-11-30-review1';   // shown on gate screens so a phone report pins the build
 // The header badge shows the BUILD's short tag (`d67d`), so a phone screenshot
 // pins the build without the gate screen. Audit 2026-09-25: it was a hand-typed
 // 'v2.1' that nobody bumped since D46.
@@ -5471,7 +5471,11 @@ async function sendQuote(id) {
     window.location.hash = `#/lead/${enc(id)}`;
   } catch (err) {
     d.sending = false; d.confirm = false;
-    d.error = `Not sent — ${err.message}`;
+    // T-02 / T-03: only a refusal is "Not sent". No answer, a 409 (this draft already went or is
+    // going) or a 502 (emailed, not recorded) means the customer may have it — check, don't resend.
+    if (err.code === 'network') d.error = 'No answer from the server — the quote may have gone through. Check the lead before sending again.';
+    else if (err.status === 409 || err.status === 502) d.error = `${err.why || err.message}.`;
+    else d.error = `Not sent — ${err.message}`;
     render();
   }
 }

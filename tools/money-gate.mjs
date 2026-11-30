@@ -18,10 +18,15 @@
  * ---------------------------------------------------------------------------
  * THE ASSERTION THAT MATTERS (v2.5)
  *
- * A `service` token's payload must not carry lead money — not in a field, and
- * not in a sentence. The structured half has been true since v2.2: the Worker
- * deletes `value`, `potential_commission`, `leads_summary.commission_rates`,
- * `leads_summary.money_fields` and `scoreboard.money`.
+ * A `service` token's payload must not carry a COMMISSION — not in a field, and
+ * not in a sentence (Matt 2026-11-09, D128; confirmed for the Worker
+ * 2026-11-30: service sees every figure except commissions, earned or
+ * potential). The structured half: the Worker deletes `potential_commission`,
+ * `leads_summary.commission_rates`, `leads_summary.money_fields` and
+ * `scoreboard.money`, and NOTHING ELSE — lead `value`, `quote.total`,
+ * `quotes[].total`, parts `value` and `parts_summary.stats.money` reach service
+ * as published, and a pending event reaches it with every commission figure
+ * redacted to [comm] (T-01).
  *
  * The FREE-TEXT half is newer and is why this file exists. At v2.4 the engine
  * was writing figures into `leads[].log[].text`, which handed the same token
@@ -39,9 +44,10 @@
  * prices is completely fine when it is entered by a user. I just don't want the
  * AI putting commission figures anywhere." A typed "$650/week" now ships as
  * typed. The free-text checks below (lead log · parts log · activity) assert
- * COMMISSION_RE — a money figure within 60 chars of commission/comm/comm., same
- * sentence (or a bare number right after it) — the rule of the engine's
- * wss_service.has_commission_figure().
+ * hasCommissionFigure — a money figure within 60 chars of commission/comm/comm.,
+ * same sentence (or a bare number right after it) — the rule of the engine's
+ * wss_service.has_commission_figure(), ported ONCE in worker/commission.js and
+ * imported here, so the Worker's pending redaction and this check never drift.
  *
  * D65 extends the gate to `work_orders[]` for EVERY role: no money key, and no
  * figure anywhere in its text (part descriptions, labor notes, the log).
@@ -55,8 +61,8 @@
  * D127 adds shop stock: no money on `stock_orders[]` for anyone. D130 (2026-11-10)
  * reverses its service strip — `stock[]` / `stock_summary` money reaches service
  * exactly as owner sees it (commissions are the one figure kept from service).
- * D88 adds parts sales: `value` off every `parts_orders[]` row for service,
- * cost keys never (any role), and no figure in a parts-order LOG.
+ * D88 adds parts sales: cost keys never (any role), and no commission figure in
+ * a parts-order LOG; `value` reaches service since 2026-11-30.
  *
  * D128 (2026-11-09) EXEMPTS the customer card (`GET /api/customers`,
  * `GET /api/customer/<id>`) — by Matt's 12:08 ruling: "the only figures a
@@ -72,16 +78,13 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { hasCommissionFigure } from '../worker/commission.js';
 
 /** The figure shape the D65/D79 cost checks forbid (work orders, ticket orders). */
 const MONEY_RE = /\$\s?\d/;
 
-/** D111: the only free-text money rule — a commission FIGURE. Mirrors wss_service.has_commission_figure. */
-const COMM = String.raw`\bcomm(?:ission|issions|s)?\b\.?`;
-const FIG = String.raw`(?:\$|\bUSD\s?)\s?\d[\d,]*(?:\.\d+)?(?:\s?[kK]\b)?|\b\d+(?:\.\d+)?\s?(?:%|percent\b)`;
-const BRK = String.raw`[.;!?](?=\s|$)`;
-const GAP = `(?:(?!${FIG})(?!${BRK}).){0,60}?`;
-const COMMISSION_RE = new RegExp(`(?:${FIG})${GAP}${COMM}|${COMM}${GAP}(?:${FIG})|${COMM}\\s*(?:of|is|=|≈|~|:)?\\s*\\d`, 'i');
+/** D111: the only free-text money rule — a commission FIGURE. worker/commission.js (the engine's rule, ported once). */
+const COMMISSION_RE = { test: (text) => hasCommissionFigure(text) };
 
 /** D67: every money-named KEY (any case, any depth) — the paths, for the failure line. */
 const MONEY_KEY_RE = /^(cost|cost_source_inv|rate|price|amount)$/i;
@@ -160,13 +163,19 @@ try {
   ok(!svcText.includes('commission_rates'), "the raw bytes do not contain 'commission_rates'");
 
   const leads = svc.snapshot.leads || [];
-  ok(leads.every((l) => !('value' in l) && !('potential_commission' in l)),
-    `no money field on any of the ${leads.length} leads`);
-  // D83: a sent quote's total is money too — the strip walks the dotted paths.
-  ok(leads.every((l) => !(l.quote && typeof l.quote === 'object' && 'total' in l.quote)
-    && (l.quotes || []).every((q) => !(q && 'total' in q))), 'no quote.total / quotes[].total on any lead (D83)');
-  ok((svc.pending || []).filter((e) => e.action === 'quote_send').every((e) => !e.payload.lines && !('total' in (e.result || {})) && !('subtotal' in (e.result || {}))),
-    'a pending quote_send carries no lines or totals for service (D83)');
+  ok(leads.every((l) => !('potential_commission' in l)), `no potential_commission on any of the ${leads.length} leads`);
+  // 2026-11-30: the dollar figures are not commission — service gets them exactly as owner does.
+  const ownerFirst = await asRole('owner').then((r) => r.json());
+  const byLead = new Map((ownerFirst.snapshot.leads || []).map((l) => [l.lead, l]));
+  ok(leads.every((l) => { const o = byLead.get(l.lead) || {}; return l.value === o.value
+    && JSON.stringify((l.quote && l.quote.total) ?? null) === JSON.stringify((o.quote && o.quote.total) ?? null)
+    && JSON.stringify((l.quotes || []).map((q) => q && q.total)) === JSON.stringify((o.quotes || []).map((q) => q && q.total)); }),
+    'lead value, quote.total and quotes[].total match owner\'s on every lead (2026-11-30)');
+  const keysOf = (v, out = []) => { if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) { if (!Array.isArray(v)) out.push(k); keysOf(x, out); } return out; };
+  ok(!keysOf(svc.snapshot).some((k) => /commission/i.test(k)), 'no key anywhere in the service snapshot names a commission');
+  const pendStrings = [];
+  (function walk(v) { if (typeof v === 'string') pendStrings.push(v); else if (v && typeof v === 'object') Object.values(v).forEach(walk); })(svc.pending || []);
+  ok(pendStrings.every((t) => !COMMISSION_RE.test(t)), `no commission figure in any pending event string (T-01) (${(svc.pending || []).length} events)`);
   ok(!('money' in (svc.snapshot.scoreboard || {})), 'scoreboard.money is gone');
   ok(!('commission_rates' in (svc.snapshot.leads_summary || {})), 'leads_summary.commission_rates is gone');
   ok(!('money_fields' in (svc.snapshot.leads_summary || {})), 'leads_summary.money_fields is gone');
@@ -269,19 +278,21 @@ try {
     for (const t of bad) console.log(`         ${t.ticket}`);
   }
 
-  /* ------ D88: parts sales — `value` stripped for service, cost never ------
-   * The Worker deletes every key in `parts_summary.money_fields` (today
-   * `value`) off each `parts_orders[]` row for a service token, and the list
-   * itself. `cost_total` / `cost_source_inv` are vault-only for EVERY role (the
+  /* ------ D88 → 2026-11-30: parts sales — `value` reaches service, cost never ------
+   * Service keeps `value` and `parts_summary.stats.money` (dollar figures, not
+   * commission); the Worker drops only `parts_summary.money_fields`.
+   * `cost_total` / `cost_source_inv` are vault-only for EVERY role (the
    * publish refuses them by name); the log is commission-free (D111 — typed prices ride as typed). The
    * free-text `parts` is deliberately not scanned — Matt may type a price into
    * it, and that is honest data. No key at all passes vacuously and says so. */
   {
     const po = Array.isArray(svc.snapshot.parts_orders) ? svc.snapshot.parts_orders : [];
     const n = Array.isArray(svc.snapshot.parts_orders) ? po.length : 'no key';
-    ok(po.every((r) => !('value' in r)), `service: no value on any parts order (${n})`);
+    const ownerPo = new Map((ownerFirst.snapshot.parts_orders || []).map((r) => [r.order, r]));
+    ok(po.every((r) => r.value === (ownerPo.get(r.order) || {}).value), `service: parts value matches owner's on every order (${n})`);
+    ok(JSON.stringify(((svc.snapshot.parts_summary || {}).stats || {}).money ?? null) === JSON.stringify(((ownerFirst.snapshot.parts_summary || {}).stats || {}).money ?? null),
+      'service: parts_summary.stats.money matches owner\'s');
     ok(!('money_fields' in (svc.snapshot.parts_summary || {})), 'service: parts_summary.money_fields is gone');
-    ok((svc.pending || []).filter((e) => /^parts_/.test(e.action)).every((e) => !('value' in (e.payload || {}))), 'service: no value on a pending parts event');
   }
   for (const [role, doc] of [['owner', owner], ['sales', sales], ['service', svc]]) {
     const po = Array.isArray(doc.snapshot.parts_orders) ? doc.snapshot.parts_orders : [];

@@ -176,8 +176,17 @@ export function parseMoney(v) {
 
 const money2 = (n) => { if (typeof n !== 'number' || !isFinite(n)) return ''; const r = Math.round(n * 100) / 100; return Number.isInteger(r) ? String(r) : r.toFixed(2); };
 
+/** T-02: one opaque id per draft, sent on quote_send — a retry of the same draft is never a second email. */
+export function newDraftId() {
+  const b = new Uint8Array(12);
+  if (globalThis.crypto && typeof globalThis.crypto.getRandomValues === 'function') globalThis.crypto.getRandomValues(b);
+  else for (let i = 0; i < b.length; i++) b[i] = Math.floor(Math.random() * 256);
+  return Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+}
+
 export function newDraft(lead) {
   return {
+    draftId: newDraftId(),
     lead: lead.lead, to: lead.email || '', cc: '', subject: null, query: '', brand: null,
     lines: [], freight: '', tax: true, note: noteTemplate(lead, null, lead.interest === 'RENTAL'), noteTouched: false,
     open: new Set(), view: 'edit', confirm: false, sending: false, error: null, seq: 0,
@@ -393,6 +402,7 @@ export function draftPayload(draft) {
   return {
     lead: draft.lead, to: String(draft.to || '').trim(), cc: ccList(draft), subject: subjectOf(draft),
     lines, tax: !!draft.tax, note: String(draft.note || ''), valid_days: DEFAULT_VALID_DAYS,
+    ...(draft.draftId ? { draft_id: draft.draftId } : {}),
   };
 }
 

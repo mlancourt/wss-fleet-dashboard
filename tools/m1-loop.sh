@@ -11,7 +11,8 @@
 # sixteen write actions: the six schema-3 (D47's NEEDS-QUOTE stage included),
 # three schema-5 ones, doc_attach (schema 6 / S2), doc_detach (D77), rental_update (D64),
 # work_order (D65 + D69 INSPECT, with its by-name money refusal), and the
-# schema-5 MONEY GATE: a service token's /api/data must not carry lead money.
+# schema-5 MONEY GATE: a service token's /api/data must not carry a commission
+# (2026-11-30: every other figure reaches it).
 #
 # Local:   npm run dev:worker     (in another terminal)      then:  npm run m1
 # Remote:  WORKER=https://wss-fleet-worker.<you>.workers.dev ADMIN_SECRET=... npm run m1
@@ -23,6 +24,9 @@ set -euo pipefail
 WORKER="${WORKER:-http://localhost:8788}"
 ADMIN_SECRET="${ADMIN_SECRET:-dev-admin-secret-not-for-production}"
 SNAPSHOT="${SNAPSHOT:-$(dirname "$0")/../docs/mock/mock-full.json}"
+# T-14: the publish answer echoes the snapshot's own schema_version — read it off
+# the file rather than pin a literal that goes stale at every schema bump.
+SCHEMA=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).meta.schema_version)' "$SNAPSHOT")
 
 # Throwaway crew tokens for the test. Shape matches `openssl rand -hex 16`.
 T_SALES="m1testsales00000000000000000001"
@@ -86,7 +90,7 @@ expect "tokens: 3-person map -> 200 (names only echoed)" 200 \
   -d "{\"$T_SALES\":{\"name\":\"Test Kevin\",\"role\":\"sales\"},
        \"$T_SERVICE\":{\"name\":\"Test Josh\",\"role\":\"service\"},
        \"$T_OWNER\":{\"name\":\"Test Matt\",\"role\":\"owner\"}}"
-expect "publish mock snapshot -> 200"     200 "b.ok===true && b.units===39 && b.schema_version===7" \
+expect "publish mock snapshot -> 200"     200 "b.ok===true && b.units===39 && b.schema_version===$SCHEMA" \
   -X POST "$WORKER/api/admin/publish" "${H_ADMIN[@]}" --data-binary "@$SNAPSHOT"
 
 echo "-- crew: read"
@@ -588,8 +592,13 @@ if printf '%s' "$SVC_BODY" | grep -q 'commission_rates'; then
 else
   ok "service token /api/data does not contain 'commission_rates'"
 fi
-expect "service: no money on any lead, no scoreboard.money" 200 \
-  "b.snapshot.leads.every(l=>!('value' in l) && !('potential_commission' in l)) && !('money' in b.snapshot.scoreboard) && !('commission_rates' in b.snapshot.leads_summary) && !('money_fields' in b.snapshot.leads_summary)" \
+expect "service: no commission on any lead, no scoreboard.money" 200 \
+  "b.snapshot.leads.every(l=>!('potential_commission' in l)) && !('money' in b.snapshot.scoreboard) && !('commission_rates' in b.snapshot.leads_summary) && !('money_fields' in b.snapshot.leads_summary)" \
+  "$WORKER/api/data" -H "$(auth $T_SERVICE)"
+# 2026-11-30 (Matt): service sees every figure except commissions — the lead
+# value and the parts value reach it as published.
+expect "service: KEEPS lead value + parts value (only commissions are kept from service)" 200 \
+  "b.snapshot.leads.some(l=>typeof l.value==='number') && (b.snapshot.parts_orders||[]).every(r=>!('value' in r) || r.value===null || typeof r.value==='number') && !/commission/i.test(JSON.stringify(Object.keys(b.snapshot.leads[0]||{})))" \
   "$WORKER/api/data" -H "$(auth $T_SERVICE)"
 # MOCK-ONLY: the fixture's lead logs are figure-free on purpose. On REAL data
 # D111 (2026-10-19) allows typed prices; only commission figures are banned —

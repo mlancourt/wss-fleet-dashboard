@@ -269,5 +269,20 @@ await check('OT6: DELETE on a sent decline → 403 and the event stays (even for
   assert.ok(await env.FLEET_KV.get(`evt:${r.body.id}`), 'still there for the engine');
 });
 
+await check('T-17: an identical retry while the first close is pending → 200 with THAT event; nothing new stored, no second send', async () => {
+  const p = PAYLOAD({ lead: 'L2002', email: EMAIL({ to: 'ops@example.com' }) });
+  const n = sent.length;
+  const first = await post('sales', p);
+  assert.equal(first.status, 201);
+  const keys = evtKeys();
+  const again = await post('sales', p);
+  assert.equal(again.status, 200);
+  assert.deepEqual(again.body, first.body, 'the stored event, whole');
+  assert.deepEqual(evtKeys(), keys, 'nothing new stored');
+  assert.equal(sent.length, n + 1, 'one email');
+  const other = await post('sales', PAYLOAD({ lead: 'L2001', email: EMAIL({ to: 'ops@example.com' }) }));
+  assert.equal(other.status, 201, 'the same email on another lead is its own decline');
+});
+
 globalThis.fetch = realFetch;
 console.log(`${passed} checks passed.`);

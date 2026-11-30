@@ -190,11 +190,17 @@ const asciiHeader = (v) => String(v == null ? '' : v).replace(/[^\u0020-\u007E]/
 export async function postEvent({ url, token, apiBase = API_BASE, fetch = defaultFetch }, action, serial, payload) {
   if (mockVariant(url, apiBase)) throw fail('mock', 'Mock mode — writes are disabled.');
   if (!token) throw fail('no-token', 'No token.');
-  const res = await fetch(`${apiBase}/api/event`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ action, serial, payload }),
-  });
+  let res;
+  try {
+    res = await fetch(`${apiBase}/api/event`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action, serial, payload }),
+    });
+  } catch (err) {
+    // No answer at all — the Worker may or may not have it. Same words as before; the code says which kind.
+    throw fail('network', (err && err.message) || 'Network error');
+  }
   if (!res.ok) {
     // D77: a 4xx carries the Worker's own reason — say it, don't just say "400".
     // D83: so does a 5xx from quote_send ("Resend refused the send: …").
@@ -204,6 +210,7 @@ export async function postEvent({ url, token, apiBase = API_BASE, fetch = defaul
     }
     const e = fail('error', why ? `Event rejected (${res.status}): ${why}` : `Event rejected (${res.status})`);
     e.status = res.status;
+    e.why = why;
     throw e;
   }
   return res.json();

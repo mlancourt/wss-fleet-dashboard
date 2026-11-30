@@ -49,6 +49,7 @@
 import { renderQuoteEmail, quoteTotals, defaultSubject, QUOTE_LINE_KINDS, NUMBER_PLACEHOLDER, DEFAULT_VALID_DAYS, BANNER_PATH, safeListingUrl, RENTAL_TERMS, renderDeclineEmail } from '../docs/quote-email.js';
 import { overlayLeads } from '../docs/quotes.js';
 import { renderQuotePdf } from './quote-pdf.js';
+import { sweepCommission, isCommissionKey } from './commission.js';
 
 // D82 (2026-10-07) — `intake`: a write-only token for an unattended web surface (the
 // site's WSS Chat, token name "Website-Chat"). It may OPEN a lead or a ticket and do
@@ -370,7 +371,7 @@ const MAX_QUOTE_LINES = 25;
 const MAX_QUOTE_OPTIONS = 40;                     // per machine line
 const MAX_QUOTE_UNIT = 10000000;
 const MAX_CC = 5;
-const QUOTE_KEYS = new Set(['lead', 'to', 'cc', 'subject', 'lines', 'tax', 'note', 'valid_days']);
+const QUOTE_KEYS = new Set(['lead', 'to', 'cc', 'subject', 'lines', 'tax', 'note', 'valid_days', 'draft_id']);   // draft_id: T-02 (read by quoteSend, never stored)
 // D137 — the out-of-territory decline: the only reason an email may ride on, and the email block's keys.
 const DECLINE_REASON = 'OUT-OF-AREA';
 const DECLINE_EMAIL_KEYS = new Set(['to', 'cc', 'subject', 'body']);
@@ -626,7 +627,7 @@ async function crewData({ me, env }) {
 
   // The snapshot was validated as JSON at publish time, so splice the raw text
   // in rather than parse + re-stringify a large document on every read. Two
-  // cases pay for a parse: a `service` token (its copy has the lead money
+  // cases pay for a parse: a `service` token (its copy has the commission data
   // removed here, at the edge, before the bytes leave) and — D83 — any read
   // while a quote has live stamps the engine hasn't written back yet, so
   // "Viewed" shows within a minute rather than at the next run (spec §2.2).
@@ -638,10 +639,10 @@ async function crewData({ me, env }) {
     doc = JSON.stringify(doc);
   }
   // `quote_view` is the customer's, minted here — it is not a crew proposal and
-  // never badges anything as pending. A service token's copy of a pending
-  // quote_send / lead value loses its figures for the same reason the snapshot does.
+  // never badges anything as pending. A service token's copy of a pending event
+  // loses its commission figures for the same reason the snapshot does (T-01).
   const pend = events.map((e) => e.event).filter((e) => e && e.action !== 'quote_view');
-  const pending = JSON.stringify(me.role === 'service' ? pend.map(stripPendingMoney) : pend);
+  const pending = JSON.stringify(me.role === 'service' ? pend.map(stripPendingCommission) : pend);
   const body = `{"me":${JSON.stringify(me)},"snapshot":${doc},"pending":${pending}}`;
   return new Response(body, { status: 200, headers: jsonHeaders() });
 }
@@ -668,20 +669,22 @@ async function quoteStamps(env) {
   return n ? out : null;
 }
 
-/** A service token's copy of a pending event: no quote prices, no lead value. */
-function stripPendingMoney(e) {
-  if (e.action === 'quote_send') {
-    const p = e.payload || {};
-    const r = e.result || {};
-    return { ...e, payload: { lead: p.lead, to: p.to },
-      result: { number: r.number, token: r.token, sent_at: r.sent_at, by: r.by, to: r.to, expires: r.expires } };
-  }
-  if ((e.action === 'lead_update' || e.action === 'lead_open' || e.action === 'parts_update' || e.action === 'parts_open')
-    && e.payload && 'value' in e.payload) {
-    const { value, ...rest } = e.payload;   // eslint-disable-line no-unused-vars
-    return { ...e, payload: rest };
-  }
-  return e;
+/**
+ * T-01 — a service token's copy of a pending event: every string in `payload`
+ * and `result` through the engine's commission rule (worker/commission.js, the
+ * port of wss_service.strip_commission), every commission-named key dropped. So
+ * "my comm on this is $225" in a lead note reads "my comm on this is [comm]" to
+ * a tech BEFORE the engine applies it, exactly as commission_sweep ships it
+ * after. Typed prices, a quote's figures and a lead / parts `value` ride as
+ * everyone sees them (Matt 2026-11-09, confirmed for the Worker 2026-11-30:
+ * service sees every figure except commissions).
+ */
+function stripPendingCommission(e) {
+  if (!e || typeof e !== 'object') return e;
+  const out = { ...e };
+  if ('payload' in e) out.payload = sweepCommission(e.payload);
+  if ('result' in e) out.result = sweepCommission(e.result);
+  return out;
 }
 
 /**
@@ -690,23 +693,28 @@ function stripPendingMoney(e) {
  * a figure the page merely declines to draw is still a figure sitting in the
  * response for anyone who opens the network tab.
  *
- * For a `service` token, remove from the snapshot:
- *   - every key named in `leads_summary.money_fields` from each `leads[]` row
- *     (today `value` + `potential_commission`), UNIONED with our own copy of
- *     that list so a missing or malformed `money_fields` cannot open the gate;
+ * THE LINE (Matt 2026-11-09, D128; confirmed for the Worker 2026-11-30): a
+ * service token sees every figure EXCEPT commissions, earned or potential. So
+ * lead `value`, `quote.total`, `quotes[].total`, parts `value` and
+ * `parts_summary.stats.money` now reach service as published. For a `service`
+ * token, remove from the snapshot ONLY the commission data:
+ *   - `potential_commission` off each `leads[]` row, plus any key named in
+ *     `leads_summary.money_fields` whose name is commission-related (fail
+ *     CLOSED on commission: a new commission key the engine declares still
+ *     strips; fail OPEN on everything else — a declared `value` no longer does);
  *   - `leads_summary.commission_rates` — the rates reconstruct the commission;
  *   - `leads_summary.money_fields` itself, which otherwise leaves the literal
  *     string "potential_commission" in a response that must not contain it
  *     (the deploy-loop curl check greps for exactly that);
- *   - `scoreboard.money`.
+ *   - `scoreboard.money`, whole — it holds every `*_commission` and
+ *     `baseline.commission_avg` (the deal figures beside them go with it).
  * `insights` is untouched: `won_value` there is deal size, not anybody's pay.
  *
  * Fails CLOSED. If the stored snapshot somehow won't parse we refuse rather
  * than fall back to shipping the raw text — the raw text is the thing we are
  * trying not to send.
  */
-// D83: the quote's total is money too. Dotted paths, `[]` = every element.
-const LEAD_MONEY_DEFAULT = ['value', 'potential_commission', 'quote.total', 'quotes[].total'];
+const LEAD_COMMISSION_DEFAULT = ['potential_commission'];
 
 /** Delete a dotted path ("quote.total", "quotes[].total") from one object. Missing hops are fine. */
 function deletePath(obj, path) {
@@ -728,21 +736,18 @@ function stripLeadMoney(doc) {
 
   const summary = doc.leads_summary && typeof doc.leads_summary === 'object' ? doc.leads_summary : null;
   const declared = summary && Array.isArray(summary.money_fields) ? summary.money_fields : [];
-  const fields = new Set(LEAD_MONEY_DEFAULT);
-  for (const f of declared) if (typeof f === 'string') fields.add(f);
+  const fields = new Set(LEAD_COMMISSION_DEFAULT);
+  for (const f of declared) if (typeof f === 'string' && isCommissionKey(f)) fields.add(f);
 
   if (Array.isArray(doc.leads)) {
     for (const lead of doc.leads) {
       if (!lead || typeof lead !== 'object') continue;
       for (const f of fields) deletePath(lead, f);
-      // NOT `log`. v2.4 stripped it here because the engine was writing figures
-      // into that free text ("… value → $…"), which would have handed back the
-      // number the line above deletes. v2.5 fixed it upstream: the engine's own
-      // rows read "value set" / "value updated". D111 (2026-10-19, Matt): a
-      // price a PERSON types into a note is fine and ships as typed, to every
-      // role; what never ships in free text is a COMMISSION figure — the
-      // engine's commission_sweep redacts it before publish. tools/money-gate.mjs
-      // holds us to that.
+      // NOT `log`. A price a PERSON types into a note ships as typed, to every
+      // role (D111); what never ships in free text is a COMMISSION figure — the
+      // engine's commission_sweep redacts it before publish, and the pending
+      // copy goes through the same rule here (stripPendingCommission).
+      // tools/money-gate.mjs holds us to that.
     }
   }
   if (summary) {
@@ -755,28 +760,14 @@ function stripLeadMoney(doc) {
 }
 
 /**
- * D88 — the same gate over parts sales (Parts-Site-Spec §6.2): every key named
- * in `parts_summary.money_fields` (today `value`), UNIONED with ours so a missing
- * list cannot open the gate, off every `parts_orders[]` row — then the list
- * itself, like the leads one. `log` stays (D111: typed prices are honest data;
- * the engine keeps commission figures out of every string). `parts` (free text
- * Matt types) is not a money field and is not touched.
+ * D88 → 2026-11-30: parts sales carry no commission. Service keeps `value` and
+ * `parts_summary.stats.money` (dollar figures, not anybody's pay — Matt's
+ * line). What is left is `parts_summary.money_fields`, removed so the list the
+ * page keys its owner/sales display on does not travel to a service token.
  */
-const PARTS_MONEY_DEFAULT = ['value'];
 function stripPartsMoney(doc) {
   const summary = doc.parts_summary && typeof doc.parts_summary === 'object' ? doc.parts_summary : null;
-  const fields = new Set(PARTS_MONEY_DEFAULT);
-  if (summary && Array.isArray(summary.money_fields)) for (const f of summary.money_fields) if (typeof f === 'string') fields.add(f);
-  if (Array.isArray(doc.parts_orders)) {
-    for (const row of doc.parts_orders) {
-      if (!row || typeof row !== 'object') continue;
-      for (const f of fields) deletePath(row, f);
-    }
-  }
   if (summary) delete summary.money_fields;
-  // D103: the Parts strip — counts stay (`stats.windows`), the two dollar figures go (`stats.money`),
-  // the `scoreboard.money` pattern. The engine omits `money` until this line is live (SHIP_STATS_MONEY).
-  if (summary && summary.stats && typeof summary.stats === 'object') delete summary.stats.money;
   return doc;
 }
 
@@ -2392,21 +2383,39 @@ async function quoteLead(env, id, verb = 'quote an open lead') {
 }
 
 /**
- * POST /api/event {action: quote_send} — render, send, THEN store (spec §3).
+ * POST /api/event {action: quote_send} — render, store the PDF, send, THEN record (spec §3).
  *
  * Order, and why:
- *   1. every refusal that needs no side effect (role, sender, shape, lead, catalog);
- *   2. RESERVE the number (the email carries it), then render + send;
- *   3. on any failure RELEASE it — nothing stored, nothing sent, no event, and the
- *      next send gets the same number (the "seq is not consumed" rule);
- *   4. on success store the PDF + the quote record + the event, and return it.
- * Single-writer in practice (two people, a confirm sheet each), so the KV
- * read-then-write on `quote:seq` is atomic enough — the spec says so.
+ *   1. a repeat of a draft the Worker has seen (T-02): finished → the first
+ *      attempt's stored event back (200, same number, same token); in flight
+ *      or never recorded → 409, "may already have gone" — never a second send;
+ *   2. every refusal that needs no side effect (role, sender, shape, lead, catalog);
+ *   3. claim the draft and RESERVE the number (one at a time per isolate, and
+ *      `quotenum:` claimed only when absent — T-05), render, and store the PDF
+ *      + the quote record BEFORE Resend is called, so the link in the email
+ *      works the moment it lands (T-03);
+ *   4. on a failed send RELEASE everything — the number, the PDF, the record,
+ *      the draft claim: nothing sent, no event, and the next send gets the
+ *      same number (the "seq is not consumed" rule);
+ *   5. after Resend accepts, record (quoteemail:, the record's resend id, the
+ *      event, the draft's result) — retried once; if it still fails the answer
+ *      is a distinct 502 naming the number: it WAS emailed, tell Matt, do not
+ *      resend. Never "not sent".
  */
 async function quoteSend({ request, env, me, raw }) {
   const sender = senderFor(env, me.name);
   if (!sender) throw httpError(403, `no sending mailbox set up for ${me.name} — ask Matt (SENDERS)`);
   if (!env.RESEND_API_KEY) throw httpError(503, 'quotes are not configured on this Worker yet (RESEND_API_KEY)');
+
+  // T-02: the composer's draft id. Absent (an older page) = today's behaviour exactly.
+  const draftId = quoteDraftId(raw);
+  const dkey = draftId ? `quotedraft:${raw.lead}:${draftId}` : null;
+  if (dkey) {
+    const prior = await env.FLEET_KV.get(dkey, 'json');
+    if (prior && prior.event) return json(prior.event, 200);
+    if (prior) throw httpError(409, QUOTE_MAY_HAVE_GONE);
+  }
+
   const catalog = await env.FLEET_KV.get('catalog', 'json');
   const p = cleanQuote(raw, catalog);
   const lead = await quoteLead(env, p.lead);
@@ -2419,12 +2428,17 @@ async function quoteSend({ request, env, me, raw }) {
   for (const l of p.lines) if ((l.kind === 'machine' || l.kind === 'rental') && l.key && l.listing !== false && byKey.has(l.key)) listings[l.key] = byKey.get(l.key);
   const photos = await listingPhotos(listings);
 
-  const prev = await env.FLEET_KV.get('quote:seq');
-  const n = Math.max(QUOTE_SEQ_START - 1, parseInt(prev, 10) || 0) + 1;
-  const number = `Q${n}`;
-  await env.FLEET_KV.put('quote:seq', String(n));
-
   const token = hex(16);
+  const ttl = { expirationTtl: QUOTE_TTL };
+  const held = await quoteLocked(() => reserveQuote(env, dkey, token));
+  if (held.prior) {
+    // A twin of this draft got the claim between our first look and the lock.
+    if (held.prior.event) return json(held.prior.event, 200);
+    throw httpError(409, QUOTE_MAY_HAVE_GONE);
+  }
+  const { n, prev } = held;
+  const number = `Q${n}`;
+
   const origin = String(env.PUBLIC_ORIGIN || new URL(request.url).origin).replace(/\/+$/, '');
   const date = centralDate(0);
   const expires = centralDate(p.valid_days);
@@ -2439,12 +2453,20 @@ async function quoteSend({ request, env, me, raw }) {
     // v1.1 §3 step 4: the banner is served by the Tracker's Pages origin (the Worker hosts no static assets).
     banner_url: bannerUrl(env),
   };
+  const record = {
+    number, token, lead: p.lead, customer: lead.customer || null, contact: lead.contact || null,
+    to: p.to, cc: p.cc, subject, by: me.name, mailbox: sender.mailbox, sent_at, date, expires,
+    lines: p.lines, tax: p.tax, tax_rate: totals.tax_rate, subtotal: totals.subtotal, tax_amount: totals.tax, total: totals.total,
+    valid_days: p.valid_days, resend_id: null,
+  };
 
-  let pdf;
   let resendId;
   try {
-    pdf = await renderQuotePdf(q);
+    const pdf = await renderQuotePdf(q);
     const mail = renderQuoteEmail(q);
+    // T-03: the customer's link must resolve the moment the email lands.
+    await env.FLEET_KV.put(`quotepdf:${token}`, pdf, ttl);
+    await env.FLEET_KV.put(`quote:${token}`, JSON.stringify(record), ttl);
     resendId = await sendViaResend(env, {
       from: `${sender.name} <${sender.mailbox}>`,
       to: [p.to],
@@ -2456,41 +2478,114 @@ async function quoteSend({ request, env, me, raw }) {
       text: mail.text,
       headers: { 'X-WSS-Quote': number },
       tags: [{ name: 'quote', value: number }],
-    }, `quote-${token}`);
+    }, draftId ? `quote-${p.lead}-${draftId}` : `quote-${token}`);
   } catch (err) {
-    // Release the number — but only if nobody took the next one meanwhile.
+    await releaseQuote(env, { n, prev, number, token, dkey });
+    // Resend's own 409 on a draft's key = an earlier attempt of this draft got there first
+    // (its answer was lost on the way back). Say so — never "not sent".
+    if (err && err.resendStatus === 409 && draftId) throw httpError(409, QUOTE_MAY_HAVE_GONE);
+    if (err && err.status) throw err;
+    throw httpError(500, `quote not sent: ${(err && err.message) || 'render failed'}`);
+  }
+
+  // ---- The email is out. Everything below records it; nothing below may say "not sent".
+  const id = `${sent_at}:${rand6()}`;
+  const event = {
+    id, ts: sent_at, actor: me.name, role: me.role, action: 'quote_send', serial: null,
+    payload: { ...p, subject },      // the subject AS SENT — "Q----" already replaced by the number
+    result: { number, token, sent_at, by: me.name, to: p.to, subject, subtotal: totals.subtotal, tax: totals.tax, total: totals.total,
+      tax_rate: totals.tax_rate, expires, pdf: `/q/${token}.pdf` },
+  };
+  const recordIt = async () => {
+    if (resendId) {
+      await env.FLEET_KV.put(`quoteemail:${resendId}`, token, ttl);
+      await env.FLEET_KV.put(`quote:${token}`, JSON.stringify({ ...record, resend_id: resendId }), ttl);
+    }
+    await env.FLEET_KV.put(`evt:${id}`, JSON.stringify(event));
+    if (dkey) await env.FLEET_KV.put(dkey, JSON.stringify({ state: 'done', event }), { expirationTtl: QUOTE_DRAFT_TTL });
+  };
+  try {
+    await recordIt();
+  } catch (first) {
+    try {
+      await recordIt();
+    } catch (err) {
+      // The number and the QUOTE token only — never a crew token, never a body.
+      console.error(`quote ${number} emailed but not recorded (quote token ${token}):`, err && err.message);
+      throw httpError(502, `quote ${number} WAS emailed but not recorded — tell Matt, do not resend`);
+    }
+  }
+  await pokeEngine(env, 'quote_send');
+  return json(event, 201);
+}
+
+const QUOTE_MAY_HAVE_GONE = 'this quote may already have gone — check the lead before resending';
+const QUOTE_DRAFT_ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
+const QUOTE_DRAFT_TTL = 86400;                   // a draft's claim — Resend's own idempotency window
+
+/** T-02: the composer's optional draft id — a short opaque id, one per draft. null when absent. */
+function quoteDraftId(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const v = raw.draft_id;
+  if (v == null) return null;
+  if (typeof v !== 'string' || !QUOTE_DRAFT_ID_RE.test(v)) throw httpError(400, 'draft_id must be 8–64 letters, digits, _ or -');
+  if (typeof raw.lead !== 'string' || !LEAD_ID_RE.test(raw.lead)) throw httpError(400, 'lead must be an L-number');
+  return v;
+}
+
+/**
+ * T-05: one reservation at a time in this isolate. KV has no compare-and-set,
+ * so two sends in the same instant on two isolates (or two PoPs) can still
+ * read the same `quote:seq`; what this closes is the common case — two
+ * requests on one isolate interleaving at their awaits.
+ */
+let quoteChain = Promise.resolve();
+function quoteLocked(fn) {
+  const run = quoteChain.then(fn, fn);
+  quoteChain = run.catch(() => {});
+  return run;
+}
+
+/**
+ * Under the lock: claim the draft (when there is one), then the next number
+ * whose `quotenum:` key is free — a number already claimed (a stale seq read,
+ * a send on another isolate a moment ago) is skipped, never shared.
+ */
+async function reserveQuote(env, dkey, token) {
+  if (dkey) {
+    const prior = await env.FLEET_KV.get(dkey, 'json');
+    if (prior) return { prior };
+    await env.FLEET_KV.put(dkey, JSON.stringify({ state: 'sending', at: new Date().toISOString() }), { expirationTtl: QUOTE_DRAFT_TTL });
+  }
+  try {
+    const prev = await env.FLEET_KV.get('quote:seq');
+    let n = Math.max(QUOTE_SEQ_START - 1, parseInt(prev, 10) || 0) + 1;
+    for (let tries = 0; (await env.FLEET_KV.get(`quotenum:Q${n}`)) != null; n++) {
+      if (++tries > 50) throw httpError(500, 'quote not sent: no free quote number (quotenum:) — tell Matt');
+    }
+    await env.FLEET_KV.put(`quotenum:Q${n}`, token, { expirationTtl: QUOTE_TTL });
+    await env.FLEET_KV.put('quote:seq', String(n));
+    return { n, prev };
+  } catch (err) {
+    if (dkey) await env.FLEET_KV.delete(dkey).catch(() => {});
+    throw err;
+  }
+}
+
+/** A send that did not happen: give the number back (only if nobody took the next one meanwhile) and drop what was stored for it. */
+async function releaseQuote(env, { n, prev, number, token, dkey }) {
+  const quiet = (p) => p.catch((e) => console.error(`quote ${number}: release step failed:`, e && e.message));
+  await quiet((async () => {
     const cur = await env.FLEET_KV.get('quote:seq');
     if (cur === String(n)) {
       if (prev == null) await env.FLEET_KV.delete('quote:seq');
       else await env.FLEET_KV.put('quote:seq', prev);
     }
-    if (err && err.status) throw err;
-    throw httpError(500, `quote not sent: ${(err && err.message) || 'render failed'}`);
-  }
-
-  const record = {
-    number, token, lead: p.lead, customer: lead.customer || null, contact: lead.contact || null,
-    to: p.to, cc: p.cc, subject, by: me.name, mailbox: sender.mailbox, sent_at, date, expires,
-    lines: p.lines, tax: p.tax, tax_rate: totals.tax_rate, subtotal: totals.subtotal, tax_amount: totals.tax, total: totals.total,
-    valid_days: p.valid_days, resend_id: resendId,
-  };
-  const ttl = { expirationTtl: QUOTE_TTL };
-  await env.FLEET_KV.put(`quotepdf:${token}`, pdf, ttl);
-  await env.FLEET_KV.put(`quote:${token}`, JSON.stringify(record), ttl);
-  await env.FLEET_KV.put(`quotenum:${number}`, token, ttl);
-  if (resendId) await env.FLEET_KV.put(`quoteemail:${resendId}`, token, ttl);
-
-  const ts = sent_at;
-  const id = `${ts}:${rand6()}`;
-  const event = {
-    id, ts, actor: me.name, role: me.role, action: 'quote_send', serial: null,
-    payload: { ...p, subject },      // the subject AS SENT — "Q----" already replaced by the number
-    result: { number, token, sent_at, by: me.name, to: p.to, subject, subtotal: totals.subtotal, tax: totals.tax, total: totals.total,
-      tax_rate: totals.tax_rate, expires, pdf: `/q/${token}.pdf` },
-  };
-  await env.FLEET_KV.put(`evt:${id}`, JSON.stringify(event));
-  await pokeEngine(env, 'quote_send');
-  return json(event, 201);
+  })());
+  await quiet((async () => { if ((await env.FLEET_KV.get(`quotenum:${number}`)) === token) await env.FLEET_KV.delete(`quotenum:${number}`); })());
+  await quiet(env.FLEET_KV.delete(`quotepdf:${token}`));
+  await quiet(env.FLEET_KV.delete(`quote:${token}`));
+  if (dkey) await quiet(env.FLEET_KV.delete(dkey));
 }
 
 /** POST https://api.resend.com/emails → the Resend id, or a 500 carrying Resend's own message.
@@ -2514,7 +2609,9 @@ async function sendViaResend(env, mail, idempotencyKey) {
   try { body = await res.json(); } catch { body = null; }
   if (!res.ok) {
     const why = body && (body.message || body.error || body.name);
-    throw httpError(500, `Resend refused the send (${res.status}): ${typeof why === 'string' ? why : 'no reason given'}`);
+    const e = httpError(500, `Resend refused the send (${res.status}): ${typeof why === 'string' ? why : 'no reason given'}`);
+    e.resendStatus = res.status;
+    throw e;
   }
   return body && typeof body.id === 'string' ? body.id : null;
 }
@@ -2536,6 +2633,16 @@ async function leadDecline({ env, me, raw, serial }) {
     throw httpError(400, `an email rides only on a LOST / ${DECLINE_REASON} close`);
   }
   const email = cleanDeclineEmail(raw.email);
+  const digest = await declineDigest(email);
+  // T-17: an identical retry (its 201 lost on the way back) while the first close is still
+  // pending gets that event back and stores nothing — the engine would refuse a second close
+  // and Kevin would read a red "not applied" for a decline that worked.
+  for (const { event: e } of await listEvents(env)) {
+    if (e && e.action === 'lead_close' && e.result && e.payload && e.payload.lead === close.lead
+      && e.payload.email && typeof e.payload.email === 'object' && (await declineDigest(e.payload.email)) === digest) {
+      return json(e, 200);
+    }
+  }
   await quoteLead(env, close.lead, 'decline an open lead');
 
   const mail = renderDeclineEmail({ body: email.body, sender, banner_url: bannerUrl(env) });
@@ -2550,7 +2657,7 @@ async function leadDecline({ env, me, raw, serial }) {
     text: mail.text,
     headers: { 'X-WSS-Lead': close.lead },
     tags: [{ name: 'lead-decline', value: close.lead }],
-  }, `lead-decline-${close.lead}-${await declineDigest(email)}`);
+  }, `lead-decline-${close.lead}-${digest}`);
 
   const sent_at = new Date().toISOString();
   const id = `${sent_at}:${rand6()}`;
@@ -2624,6 +2731,30 @@ async function rateLimited(env, request) {
 }
 
 /**
+ * T-04 (Matt 2026-11-30: data first, no visible change) — who fetches a quote link.
+ * Link-scanning mail gateways GET the PDF on delivery and read as "Viewed"; before
+ * anything filters them, keep the evidence: `quoteua:<token>` = the last 20
+ * `{at, kind, ua, secs_after_delivered}`, newest last, the quote's TTL. The
+ * User-Agent only (160 chars) — no IP, no other header. Best effort: a failed
+ * write never fails the customer's request, and nothing reads this but a person.
+ */
+const QUOTE_UA_MAX = 20;
+const QUOTE_UA_LEN = 160;
+async function logOpener(env, token, request, kind, at, stamps) {
+  try {
+    const key = `quoteua:${token}`;
+    const prior = await env.FLEET_KV.get(key, 'json');
+    const rows = Array.isArray(prior) ? prior : [];
+    const delivered = stamps && typeof stamps.delivered_at === 'string' ? Date.parse(stamps.delivered_at) : NaN;
+    const ua = String(request.headers.get('User-Agent') || '').slice(0, QUOTE_UA_LEN) || null;
+    rows.push({ at, kind, ua, secs_after_delivered: Number.isFinite(delivered) ? Math.round((Date.parse(at) - delivered) / 1000) : null });
+    await env.FLEET_KV.put(key, JSON.stringify(rows.slice(-QUOTE_UA_MAX)), { expirationTtl: QUOTE_TTL });
+  } catch (err) {
+    console.error('quoteua: not recorded:', err && err.message);
+  }
+}
+
+/**
  * GET /q/<token>.pdf and /q/<token>/o.gif — what the customer's email links to.
  * PDF = Viewed (reliable), pixel = Opened (best effort). An expired quote still
  * serves: it says valid-through on its face. A HEAD never stamps (link
@@ -2640,13 +2771,14 @@ async function customerQuote({ request, env, url, token, kind }) {
   if (kind === 'gif') {
     if (!head && !crew) {
       let first = null;
-      await stampQuote(env, token, (s) => {
+      const stamps = await stampQuote(env, token, (s) => {
         if (s.opened_at) return null;
         first = s.opened_at = new Date().toISOString();
         return s;
       });
       // The event carries the stamp's own instant, so the engine writes exactly what the overlay showed.
       if (first) await customerEvent(env, rec, 'opened', { at: first });
+      await logOpener(env, token, request, 'gif', first || new Date().toISOString(), stamps);
     }
     return new Response(head ? null : PIXEL_GIF, { status: 200, headers: { 'Content-Type': 'image/gif', 'Cache-Control': 'no-store, private' } });
   }
@@ -2662,6 +2794,7 @@ async function customerQuote({ request, env, url, token, kind }) {
       return x;
     });
     await customerEvent(env, rec, 'viewed', { viewed_count: s.viewed_count, at: now });
+    await logOpener(env, token, request, 'pdf', now, s);
   }
   return new Response(head ? null : bytes, {
     status: 200,

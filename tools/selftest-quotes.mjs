@@ -101,9 +101,12 @@ let resendMode = 'ok';
 const realFetch = globalThis.fetch;
 const IMAGES = new Map();
 const imageHits = [];
+let resendHook = null;   // T-02 / T-03: look at KV the moment Resend is called, or hold the call open
 globalThis.fetch = async (url, init) => {
   if (String(url) === 'https://api.resend.com/emails') {
     const body = JSON.parse(init.body);
+    if (resendHook) await resendHook(body, init.headers);
+    if (resendMode === 'conflict') return new Response(JSON.stringify({ name: 'invalid_idempotent_request', message: 'Same idempotency key used with a different request payload.' }), { status: 409, headers: { 'Content-Type': 'application/json' } });
     if (resendMode === 'fail') return new Response(JSON.stringify({ name: 'validation_error', message: 'API key is invalid' }), { status: 401, headers: { 'Content-Type': 'application/json' } });
     if (resendMode === 'throw') throw new Error('connect ECONNREFUSED');
     sent.push({ body, headers: init.headers });
@@ -357,7 +360,7 @@ await check('GET /q/<token>/o.gif: a 1×1 GIF, Opened stamped once, one event', 
   assert.equal((await qEvents()).filter((e) => e.payload.kind === 'opened').length, 1, 'first open only');
 });
 
-await check('GET /api/data: the live overlay shows Viewed before the engine runs; service sees no quote money anywhere', async () => {
+await check('GET /api/data: the live overlay shows Viewed before the engine runs; service sees the quote figures (2026-11-30), never a commission', async () => {
   // The engine has applied Q2001: the snapshot carries it (SENT, no views yet).
   const snap = SNAP();
   const q = { number: 'Q2001', sent: '2026-10-08', by: 'Kevin', to: 'pat@example.com', total: 6052.54, status: 'SENT', viewed_count: 0, viewed_at: null, pdf: first.result.pdf, expires: first.result.expires };
@@ -374,13 +377,14 @@ await check('GET /api/data: the live overlay shows Viewed before the engine runs
   const raw = await svc.text();
   const body = JSON.parse(raw);
   const S = body.snapshot.leads[0];
-  assert.ok(!('total' in S.quote) && !('total' in S.quotes[0]), 'quote.total + quotes[].total stripped (spec §2.1)');
-  assert.ok(!('value' in S) && !('potential_commission' in S));
+  assert.equal(S.quote.total, 6052.54, 'quote.total reaches service (Matt: every figure but commissions)');
+  assert.equal(S.quotes[0].total, 6052.54, 'quotes[].total too');
+  assert.equal(S.value, 5000, 'the lead value too');
+  assert.ok(!('potential_commission' in S), 'the commission does not');
   assert.equal(S.quote.status, 'VIEWED', 'the chip still reads');
   const ps = body.pending.filter((e) => e.action === 'quote_send');
-  assert.ok(ps.length && ps.every((e) => !e.payload.lines && !('total' in e.result) && !('subtotal' in e.result) && e.result.number));
-  assert.ok(!/6,?052|5,?737|5433|315\.54/.test(raw), 'I: no quote figure anywhere in the service payload');
-  assert.ok(!raw.includes('commission_rates') && !raw.includes('money_fields'));
+  assert.ok(ps.length && ps.every((e) => Array.isArray(e.payload.lines) && typeof e.result.total === 'number' && e.result.number), 'a pending quote_send rides whole');
+  assert.ok(!raw.includes('commission'), 'no commission key, rate or list anywhere in the bytes');
 });
 
 await check('rate limit: 30/min/IP on the customer routes', async () => {
@@ -1185,6 +1189,215 @@ await check('D136 UQ8: a used key gone from the catalog is refused, even with th
   assert.equal(sent.length, before, 'nothing sent');
   const bare = await send('sales', PAYLOAD({ lines: [{ kind: 'machine', key: UKEY }] }));
   assert.equal(bare.status, 400); assert.ok(bare.body.error.includes('no longer listed'));
+});
+
+/* ======================================= T-02 · T-03 · T-05 (quote_send) · T-04 (quoteua) */
+
+await env.FLEET_KV.put('snapshot', JSON.stringify(SNAP()));   // L1034 OPEN, as the send path needs it
+const sendD = (draft_id, extra = {}, role = 'sales') => send(role, PAYLOAD({ draft_id, ...extra }));
+const tokenOfMail = (body) => /\/q\/([0-9a-f]{32})\.pdf/.exec(body.html)[1];
+const evtCount = async () => (await env.FLEET_KV.list({ prefix: 'evt:' })).keys.length;
+
+await check('T-02 composer: one opaque id per draft, kept with the draft and sent as draft_id; a new draft gets a new one', () => {
+  const lead = { lead: 'L1034', customer: 'Acme Foods', contact: 'Pat Example', email: 'pat@example.com' };
+  const a = newDraft(lead);
+  const b = newDraft(lead);
+  assert.match(a.draftId, /^[0-9a-f]{24}$/);
+  assert.notEqual(a.draftId, b.draftId);
+  addText(a);
+  assert.equal(draftPayload(a).draft_id, a.draftId, 'the same id on every payload of this draft');
+  assert.equal(draftPayload(a).draft_id, a.draftId);
+  delete a.draftId;
+  assert.ok(!('draft_id' in draftPayload(a)), 'no id, no key');
+});
+
+await check('T-02: the identical retry (same lead + draft id) → ONE Resend call, 200 with the first event (same number, same token); the key is quote-<lead>-<draft>', async () => {
+  const n = sent.length;
+  const e0 = await evtCount();
+  const a = await sendD('draftAAAA0001');
+  assert.equal(a.status, 201, JSON.stringify(a.body));
+  assert.equal(sent.at(-1).headers['Idempotency-Key'], 'quote-L1034-draftAAAA0001');
+  const b = await sendD('draftAAAA0001');
+  assert.equal(b.status, 200);
+  assert.deepEqual(b.body, a.body, 'the first attempt’s stored event, whole');
+  assert.equal(sent.length, n + 1, 'one email');
+  assert.equal(await evtCount(), e0 + 1, 'one event');
+  assert.ok(!('draft_id' in a.body.payload), 'the draft id is never stored on the event');
+  const c = await sendD('draftAAAA0002');
+  assert.equal(c.status, 201);
+  assert.notEqual(c.body.result.number, a.body.result.number, 'a new draft is a new quote');
+  const old = await send('sales');
+  assert.equal(old.status, 201, 'an older page (no draft id) behaves exactly as before');
+  assert.equal(sent.at(-1).headers['Idempotency-Key'], `quote-${old.body.result.token}`);
+  for (const bad of ['short', 'has space 12', 'x'.repeat(65), 42]) {
+    const r = await sendD(bad);
+    assert.equal(r.status, 400, `draft_id ${JSON.stringify(bad)}`); assert.ok(r.body.error.includes('draft_id'));
+  }
+});
+
+await check('T-02: a retry while the first attempt is still in flight → 409 "may already have gone", never a second Resend call', async () => {
+  const n = sent.length;
+  let entered; const atResend = new Promise((r) => { entered = r; });
+  let release; const gate = new Promise((r) => { release = r; });
+  resendHook = async () => { entered(); await gate; };
+  const first = sendD('draftCCCC0001');
+  await atResend;
+  resendHook = null;
+  const second = await sendD('draftCCCC0001');
+  assert.equal(second.status, 409);
+  assert.equal(second.body.error, 'this quote may already have gone — check the lead before resending');
+  release();
+  const f = await first;
+  assert.equal(f.status, 201);
+  assert.equal(sent.length, n + 1, 'one email');
+  assert.deepEqual((await sendD('draftCCCC0001')).body, f.body, 'once it finished, the retry gets the event');
+});
+
+await check('T-03: the PDF and the quote record exist BEFORE Resend is called — the link works the moment the email lands', async () => {
+  let seen = null;
+  resendHook = async (body) => {
+    const t = tokenOfMail(body);
+    seen = { t, pdf: await env.FLEET_KV.get(`quotepdf:${t}`, 'arrayBuffer'), rec: await env.FLEET_KV.get(`quote:${t}`, 'json'), num: await env.FLEET_KV.get(`quotenum:${body.tags[0].value}`) };
+  };
+  const r = await sendD('draftBBBB0001');
+  resendHook = null;
+  assert.equal(r.status, 201);
+  assert.ok(seen.pdf && seen.pdf.byteLength > 1000, 'the PDF');
+  assert.equal(seen.rec.number, r.body.result.number, 'the record');
+  assert.equal(seen.num, seen.t, 'and the number → token map');
+  assert.equal((await env.FLEET_KV.get(`quote:${seen.t}`, 'json')).resend_id, `fake-resend-${sent.length}`, 'the Resend id lands on the record after');
+  assert.equal(await env.FLEET_KV.get(`quoteemail:fake-resend-${sent.length}`), seen.t);
+});
+
+await check('T-03: Resend accepts, then the record write fails twice → a distinct 502 naming the number ("WAS emailed … do not resend"); console.error the number + quote token only; the retry is a 409, no second email', async () => {
+  const kv = env.FLEET_KV;
+  const realPut = kv.put;
+  let tries = 0;
+  kv.put = async function (k, v, o) { if (k.startsWith('evt:')) { tries++; throw new Error('KV PUT failed: 429 Too Many Requests'); } return realPut.call(this, k, v, o); };
+  const logged = [];
+  const realErr = console.error;
+  console.error = (...a) => logged.push(a.map(String).join(' '));
+  const n = sent.length;
+  let r;
+  try { r = await sendD('draftDDDD0001'); } finally { kv.put = realPut; console.error = realErr; }
+  assert.equal(r.status, 502, JSON.stringify(r.body));
+  assert.match(r.body.error, /^quote Q\d+ WAS emailed but not recorded — tell Matt, do not resend$/);
+  assert.ok(!/not sent/i.test(r.body.error));
+  assert.equal(tries, 2, 'retried once');
+  assert.equal(sent.length, n + 1);
+  const t = tokenOfMail(sent.at(-1).body);
+  const number = /Q\d+/.exec(r.body.error)[0];
+  assert.ok(logged.some((l) => l.includes(number) && l.includes(t)), 'the log names the number and the quote token');
+  assert.ok(logged.every((l) => !l.includes(TOK.sales) && !l.includes('Hi Pat')), 'never a crew token, never a body');
+  const pdf = await call('GET', `/q/${t}.pdf?t=${TOK.sales}`);
+  assert.equal(pdf.status, 200, 'the customer’s link works');
+  const again = await sendD('draftDDDD0001');
+  assert.equal(again.status, 409, 'did not finish recording → 409');
+  assert.equal(sent.length, n + 1, 'never a second email');
+});
+
+await check('T-03: one failed record write is retried and the send answers 201', async () => {
+  const kv = env.FLEET_KV;
+  const realPut = kv.put;
+  let fails = 1;
+  kv.put = async function (k, v, o) { if (k.startsWith('evt:') && fails-- > 0) throw new Error('transient'); return realPut.call(this, k, v, o); };
+  let r;
+  try { r = await sendD('draftDDDD0002'); } finally { kv.put = realPut; }
+  assert.equal(r.status, 201);
+  assert.ok(await env.FLEET_KV.get(`evt:${r.body.id}`));
+});
+
+await check('a failed send with a draft id: no PDF, record, number map or claim left behind, the seq released — and the same draft sends after', async () => {
+  const before = kvKeys();
+  const seq = await env.FLEET_KV.get('quote:seq');
+  for (const mode of ['fail', 'throw']) {
+    resendMode = mode;
+    const r = await sendD('draftEEEE0001');
+    resendMode = 'ok';
+    assert.equal(r.status, 500);
+    assert.deepEqual(kvKeys(), before, `${mode}: nothing stored`);
+    assert.equal(await env.FLEET_KV.get('quote:seq'), seq, `${mode}: seq released`);
+  }
+  const ok2 = await sendD('draftEEEE0001');
+  assert.equal(ok2.status, 201);
+  assert.equal(ok2.body.result.number, `Q${Number(seq) + 1}`, 'the released number');
+});
+
+await check('Resend’s own 409 on a draft key (an earlier attempt got there) → our 409 "may already have gone", nothing stored', async () => {
+  const before = kvKeys();
+  resendMode = 'conflict';
+  const r = await sendD('draftGGGG0001');
+  resendMode = 'ok';
+  assert.equal(r.status, 409);
+  assert.ok(r.body.error.includes('may already have gone'));
+  assert.deepEqual(kvKeys(), before);
+});
+
+await check('T-05: two sends racing on one isolate get two different numbers, each number mapped to its own token; a claimed number is skipped', async () => {
+  const [a, b] = await Promise.all([send('sales'), send('owner')]);
+  assert.equal(a.status, 201); assert.equal(b.status, 201);
+  assert.notEqual(a.body.result.number, b.body.result.number);
+  assert.equal(await env.FLEET_KV.get(`quotenum:${a.body.result.number}`), a.body.result.token);
+  assert.equal(await env.FLEET_KV.get(`quotenum:${b.body.result.number}`), b.body.result.token);
+  const [c, d] = await Promise.all([sendD('draftHHHH0001'), sendD('draftHHHH0002', {}, 'owner')]);
+  assert.notEqual(c.body.result.number, d.body.result.number, 'with draft ids too');
+  // A stale seq read (another isolate claimed the next number a moment ago): skip it, never share it.
+  const seq = Number(await env.FLEET_KV.get('quote:seq'));
+  await env.FLEET_KV.put(`quotenum:Q${seq + 1}`, 'f'.repeat(32));
+  const e = await send('sales');
+  assert.equal(e.body.result.number, `Q${seq + 2}`);
+  assert.equal(await env.FLEET_KV.get(`quotenum:Q${seq + 1}`), 'f'.repeat(32), 'the other claim is untouched');
+});
+
+let uaIp = 0;
+const custGet = (method, path, ua) => call(method, path, { headers: { 'User-Agent': ua, 'CF-Connecting-IP': `198.51.100.${++uaIp % 250}` } });
+
+await check('T-04: every customer GET appends {at, kind, ua, secs_after_delivered} to quoteua:<token> — no IP; HEAD and a crew ?t= append nothing; the last 20 kept', async () => {
+  const r = await sendD('draftFFFF0001');
+  const t = r.body.result.token;
+  const ua = `Mozilla/5.0 (fake link scanner) ${'x'.repeat(300)}`;
+  assert.equal((await custGet('GET', `/q/${t}.pdf`, ua)).status, 200);
+  let rows = await env.FLEET_KV.get(`quoteua:${t}`, 'json');
+  assert.equal(rows.length, 1);
+  assert.deepEqual(Object.keys(rows[0]).sort(), ['at', 'kind', 'secs_after_delivered', 'ua']);
+  assert.equal(rows[0].kind, 'pdf');
+  assert.equal(rows[0].ua, ua.slice(0, 160));
+  assert.equal(rows[0].secs_after_delivered, null, 'not delivered yet');
+  assert.match(rows[0].at, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+  assert.ok(!JSON.stringify(rows).includes('198.51.100'), 'no IP');
+  assert.equal((await custGet('HEAD', `/q/${t}.pdf`, ua)).status, 200);
+  assert.equal((await call('GET', `/q/${t}.pdf?t=${TOK.sales}`)).status, 200);
+  assert.equal((await call('GET', `/q/${t}/o.gif?t=${TOK.sales}`)).status, 200);
+  assert.equal((await env.FLEET_KV.get(`quoteua:${t}`, 'json')).length, 1, 'HEAD and crew reads append nothing');
+  const delivered = new Date(Date.now() - 90000).toISOString();
+  const st = { ...(await env.FLEET_KV.get(`quoteview:${t}`, 'json')), delivered_at: delivered };
+  await env.FLEET_KV.put(`quoteview:${t}`, JSON.stringify(st), { metadata: st });
+  assert.equal((await custGet('GET', `/q/${t}/o.gif`, 'Outlook-iOS/1.0')).status, 200);
+  rows = await env.FLEET_KV.get(`quoteua:${t}`, 'json');
+  assert.equal(rows.length, 2);
+  assert.equal(rows[1].kind, 'gif'); assert.equal(rows[1].ua, 'Outlook-iOS/1.0');
+  assert.ok(rows[1].secs_after_delivered >= 89 && rows[1].secs_after_delivered <= 95, `~90 s after delivery (${rows[1].secs_after_delivered})`);
+  assert.equal((await env.FLEET_KV.get(`quoteview:${t}`, 'json')).viewed_count, 1, 'the stamps are unchanged by it');
+  for (let i = 0; i < 25; i++) await custGet('GET', `/q/${t}.pdf`, `ua-${i}`);
+  rows = await env.FLEET_KV.get(`quoteua:${t}`, 'json');
+  assert.equal(rows.length, 20, 'the last 20');
+  assert.equal(rows.at(-1).ua, 'ua-24', 'newest last');
+  assert.equal(rows[0].ua, 'ua-5');
+});
+
+await check('T-04: a quoteua write that fails never fails the customer — the PDF still serves and Viewed still stamps', async () => {
+  const r = await sendD('draftFFFF0002');
+  const t = r.body.result.token;
+  const kv = env.FLEET_KV;
+  const realPut = kv.put;
+  kv.put = async function (k, v, o) { if (k.startsWith('quoteua:')) throw new Error('KV down'); return realPut.call(this, k, v, o); };
+  const realErr = console.error; console.error = () => {};
+  let res;
+  try { res = await custGet('GET', `/q/${t}.pdf`, 'Mozilla/5.0'); } finally { kv.put = realPut; console.error = realErr; }
+  assert.equal(res.status, 200);
+  assert.equal(new TextDecoder().decode(new Uint8Array(await res.arrayBuffer()).slice(0, 5)), '%PDF-');
+  assert.equal((await env.FLEET_KV.get(`quoteview:${t}`, 'json')).viewed_count, 1);
+  assert.equal(await env.FLEET_KV.get(`quoteua:${t}`), null);
 });
 
 globalThis.fetch = realFetch;
