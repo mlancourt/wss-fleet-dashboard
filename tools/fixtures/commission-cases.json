@@ -1,0 +1,1531 @@
+{
+ "source": "wss_service.strip_commission / says_commission (the engine) — tools/make-commission-fixture.py",
+ "rule": "a sentence that says commission does not ship (Matt 2026-11-30, E-05)",
+ "cases": [
+  [
+   "Commission $270.",
+   true,
+   "[comm]"
+  ],
+  [
+   "Commission $270;",
+   true,
+   "[comm]"
+  ],
+  [
+   "Commission $270!",
+   true,
+   "[comm]"
+  ],
+  [
+   "Commission $270?",
+   true,
+   "[comm]"
+  ],
+  [
+   "Commission $270",
+   true,
+   "[comm]"
+  ],
+  [
+   "commission 3% of it.",
+   true,
+   "[comm]"
+  ],
+  [
+   "commission 3% of it;",
+   true,
+   "[comm]"
+  ],
+  [
+   "commission 3% of it!",
+   true,
+   "[comm]"
+  ],
+  [
+   "commission 3% of it?",
+   true,
+   "[comm]"
+  ],
+  [
+   "commission 3% of it",
+   true,
+   "[comm]"
+  ],
+  [
+   "Comm. $120 to Kevin.",
+   true,
+   "[comm]"
+  ],
+  [
+   "Comm. $120 to Kevin;",
+   true,
+   "[comm]"
+  ],
+  [
+   "Comm. $120 to Kevin!",
+   true,
+   "[comm]"
+  ],
+  [
+   "Comm. $120 to Kevin?",
+   true,
+   "[comm]"
+  ],
+  [
+   "Comm. $120 to Kevin",
+   true,
+   "[comm]"
+  ],
+  [
+   "ask Kevin about commission.",
+   true,
+   "[comm]"
+  ],
+  [
+   "ask Kevin about commission;",
+   true,
+   "[comm]"
+  ],
+  [
+   "ask Kevin about commission!",
+   true,
+   "[comm]"
+  ],
+  [
+   "ask Kevin about commission?",
+   true,
+   "[comm]"
+  ],
+  [
+   "ask Kevin about commission",
+   true,
+   "[comm]"
+  ],
+  [
+   "commission at 3 pct.",
+   true,
+   "[comm]"
+  ],
+  [
+   "commission at 3 pct;",
+   true,
+   "[comm]"
+  ],
+  [
+   "commission at 3 pct!",
+   true,
+   "[comm]"
+  ],
+  [
+   "commission at 3 pct?",
+   true,
+   "[comm]"
+  ],
+  [
+   "commission at 3 pct",
+   true,
+   "[comm]"
+  ],
+  [
+   "Kevin's comms run $40.",
+   true,
+   "[comm]"
+  ],
+  [
+   "Kevin's comms run $40;",
+   true,
+   "[comm]"
+  ],
+  [
+   "Kevin's comms run $40!",
+   true,
+   "[comm]"
+  ],
+  [
+   "Kevin's comms run $40?",
+   true,
+   "[comm]"
+  ],
+  [
+   "Kevin's comms run $40",
+   true,
+   "[comm]"
+  ],
+  [
+   "COMMISSIONS paid out.",
+   true,
+   "[comm]"
+  ],
+  [
+   "COMMISSIONS paid out;",
+   true,
+   "[comm]"
+  ],
+  [
+   "COMMISSIONS paid out!",
+   true,
+   "[comm]"
+  ],
+  [
+   "COMMISSIONS paid out?",
+   true,
+   "[comm]"
+  ],
+  [
+   "COMMISSIONS paid out",
+   true,
+   "[comm]"
+  ],
+  [
+   "commission on unit 2.0 is $40.",
+   true,
+   "[comm]"
+  ],
+  [
+   "commission on unit 2.0 is $40;",
+   true,
+   "[comm]"
+  ],
+  [
+   "commission on unit 2.0 is $40!",
+   true,
+   "[comm]"
+  ],
+  [
+   "commission on unit 2.0 is $40?",
+   true,
+   "[comm]"
+  ],
+  [
+   "commission on unit 2.0 is $40",
+   true,
+   "[comm]"
+  ],
+  [
+   "$568 comm..",
+   true,
+   "[comm]"
+  ],
+  [
+   "$568 comm.;",
+   true,
+   "[comm]"
+  ],
+  [
+   "$568 comm.!",
+   true,
+   "[comm]"
+  ],
+  [
+   "$568 comm.?",
+   true,
+   "[comm]"
+  ],
+  [
+   "$568 comm.",
+   true,
+   "[comm]"
+  ],
+  [
+   "Commission is three percent.",
+   true,
+   "[comm]"
+  ],
+  [
+   "Commission is three percent;",
+   true,
+   "[comm]"
+  ],
+  [
+   "Commission is three percent!",
+   true,
+   "[comm]"
+  ],
+  [
+   "Commission is three percent?",
+   true,
+   "[comm]"
+  ],
+  [
+   "Commission is three percent",
+   true,
+   "[comm]"
+  ],
+  [
+   "Deal $9,000 — commission 3% of it.",
+   true,
+   "[comm]"
+  ],
+  [
+   "Deal $9,000 — commission 3% of it;",
+   true,
+   "[comm]"
+  ],
+  [
+   "Deal $9,000 — commission 3% of it!",
+   true,
+   "[comm]"
+  ],
+  [
+   "Deal $9,000 — commission 3% of it?",
+   true,
+   "[comm]"
+  ],
+  [
+   "Deal $9,000 — commission 3% of it",
+   true,
+   "[comm]"
+  ],
+  [
+   "my comm on this is $225.",
+   true,
+   "[comm]"
+  ],
+  [
+   "my comm on this is $225;",
+   true,
+   "[comm]"
+  ],
+  [
+   "my comm on this is $225!",
+   true,
+   "[comm]"
+  ],
+  [
+   "my comm on this is $225?",
+   true,
+   "[comm]"
+  ],
+  [
+   "my comm on this is $225",
+   true,
+   "[comm]"
+  ],
+  [
+   "USD 400 commission.",
+   true,
+   "[comm]"
+  ],
+  [
+   "USD 400 commission;",
+   true,
+   "[comm]"
+  ],
+  [
+   "USD 400 commission!",
+   true,
+   "[comm]"
+  ],
+  [
+   "USD 400 commission?",
+   true,
+   "[comm]"
+  ],
+  [
+   "USD 400 commission",
+   true,
+   "[comm]"
+  ],
+  [
+   "commission ≈ 1,150.",
+   true,
+   "[comm]"
+  ],
+  [
+   "commission ≈ 1,150;",
+   true,
+   "[comm]"
+  ],
+  [
+   "commission ≈ 1,150!",
+   true,
+   "[comm]"
+  ],
+  [
+   "commission ≈ 1,150?",
+   true,
+   "[comm]"
+  ],
+  [
+   "commission ≈ 1,150",
+   true,
+   "[comm]"
+  ],
+  [
+   "Commission is Kevin's (SALE-NEW).",
+   true,
+   "[comm]"
+  ],
+  [
+   "Commission is Kevin's (SALE-NEW);",
+   true,
+   "[comm]"
+  ],
+  [
+   "Commission is Kevin's (SALE-NEW)!",
+   true,
+   "[comm]"
+  ],
+  [
+   "Commission is Kevin's (SALE-NEW)?",
+   true,
+   "[comm]"
+  ],
+  [
+   "Commission is Kevin's (SALE-NEW)",
+   true,
+   "[comm]"
+  ],
+  [
+   "comms.",
+   true,
+   "[comm]"
+  ],
+  [
+   "comms;",
+   true,
+   "[comm]"
+  ],
+  [
+   "comms!",
+   true,
+   "[comm]"
+  ],
+  [
+   "comms?",
+   true,
+   "[comm]"
+  ],
+  [
+   "comms",
+   true,
+   "[comm]"
+  ],
+  [
+   "Price $9,000.",
+   false,
+   "Price $9,000."
+  ],
+  [
+   "Price $9,000;",
+   false,
+   "Price $9,000;"
+  ],
+  [
+   "Price $9,000!",
+   false,
+   "Price $9,000!"
+  ],
+  [
+   "Price $9,000?",
+   false,
+   "Price $9,000?"
+  ],
+  [
+   "Price $9,000",
+   false,
+   "Price $9,000"
+  ],
+  [
+   "Commissioning visit $250.",
+   false,
+   "Commissioning visit $250."
+  ],
+  [
+   "Commissioning visit $250;",
+   false,
+   "Commissioning visit $250;"
+  ],
+  [
+   "Commissioning visit $250!",
+   false,
+   "Commissioning visit $250!"
+  ],
+  [
+   "Commissioning visit $250?",
+   false,
+   "Commissioning visit $250?"
+  ],
+  [
+   "Commissioning visit $250",
+   false,
+   "Commissioning visit $250"
+  ],
+  [
+   "Commercial rate $650/week.",
+   false,
+   "Commercial rate $650/week."
+  ],
+  [
+   "Commercial rate $650/week;",
+   false,
+   "Commercial rate $650/week;"
+  ],
+  [
+   "Commercial rate $650/week!",
+   false,
+   "Commercial rate $650/week!"
+  ],
+  [
+   "Commercial rate $650/week?",
+   false,
+   "Commercial rate $650/week?"
+  ],
+  [
+   "Commercial rate $650/week",
+   false,
+   "Commercial rate $650/week"
+  ],
+  [
+   "Committed $12,629.",
+   false,
+   "Committed $12,629."
+  ],
+  [
+   "Committed $12,629;",
+   false,
+   "Committed $12,629;"
+  ],
+  [
+   "Committed $12,629!",
+   false,
+   "Committed $12,629!"
+  ],
+  [
+   "Committed $12,629?",
+   false,
+   "Committed $12,629?"
+  ],
+  [
+   "Committed $12,629",
+   false,
+   "Committed $12,629"
+  ],
+  [
+   "Community event at the plant.",
+   false,
+   "Community event at the plant."
+  ],
+  [
+   "Community event at the plant;",
+   false,
+   "Community event at the plant;"
+  ],
+  [
+   "Community event at the plant!",
+   false,
+   "Community event at the plant!"
+  ],
+  [
+   "Community event at the plant?",
+   false,
+   "Community event at the plant?"
+  ],
+  [
+   "Community event at the plant",
+   false,
+   "Community event at the plant"
+  ],
+  [
+   "Week rental ($650/week).",
+   false,
+   "Week rental ($650/week)."
+  ],
+  [
+   "Week rental ($650/week);",
+   false,
+   "Week rental ($650/week);"
+  ],
+  [
+   "Week rental ($650/week)!",
+   false,
+   "Week rental ($650/week)!"
+  ],
+  [
+   "Week rental ($650/week)?",
+   false,
+   "Week rental ($650/week)?"
+  ],
+  [
+   "Week rental ($650/week)",
+   false,
+   "Week rental ($650/week)"
+  ],
+  [
+   "Total includes 5.5% tax.",
+   false,
+   "Total includes 5.5% tax."
+  ],
+  [
+   "Total includes 5.5% tax;",
+   false,
+   "Total includes 5.5% tax;"
+  ],
+  [
+   "Total includes 5.5% tax!",
+   false,
+   "Total includes 5.5% tax!"
+  ],
+  [
+   "Total includes 5.5% tax?",
+   false,
+   "Total includes 5.5% tax?"
+  ],
+  [
+   "Total includes 5.5% tax",
+   false,
+   "Total includes 5.5% tax"
+  ],
+  [
+   "Unit 2.0 runs fine.",
+   false,
+   "Unit 2.0 runs fine."
+  ],
+  [
+   "Unit 2.0 runs fine;",
+   false,
+   "Unit 2.0 runs fine;"
+  ],
+  [
+   "Unit 2.0 runs fine!",
+   false,
+   "Unit 2.0 runs fine!"
+  ],
+  [
+   "Unit 2.0 runs fine?",
+   false,
+   "Unit 2.0 runs fine?"
+  ],
+  [
+   "Unit 2.0 runs fine",
+   false,
+   "Unit 2.0 runs fine"
+  ],
+  [
+   "Picking up at the shop.",
+   false,
+   "Picking up at the shop."
+  ],
+  [
+   "Picking up at the shop;",
+   false,
+   "Picking up at the shop;"
+  ],
+  [
+   "Picking up at the shop!",
+   false,
+   "Picking up at the shop!"
+  ],
+  [
+   "Picking up at the shop?",
+   false,
+   "Picking up at the shop?"
+  ],
+  [
+   "Picking up at the shop",
+   false,
+   "Picking up at the shop"
+  ],
+  [
+   "Call Tue.",
+   false,
+   "Call Tue."
+  ],
+  [
+   "Call Tue;",
+   false,
+   "Call Tue;"
+  ],
+  [
+   "Call Tue!",
+   false,
+   "Call Tue!"
+  ],
+  [
+   "Call Tue?",
+   false,
+   "Call Tue?"
+  ],
+  [
+   "Call Tue",
+   false,
+   "Call Tue"
+  ],
+  [
+   "Rider at 10% off list.",
+   false,
+   "Rider at 10% off list."
+  ],
+  [
+   "Rider at 10% off list;",
+   false,
+   "Rider at 10% off list;"
+  ],
+  [
+   "Rider at 10% off list!",
+   false,
+   "Rider at 10% off list!"
+  ],
+  [
+   "Rider at 10% off list?",
+   false,
+   "Rider at 10% off list?"
+  ],
+  [
+   "Rider at 10% off list",
+   false,
+   "Rider at 10% off list"
+  ],
+  [
+   "Quote Q2001 sent to Acme Foods.",
+   false,
+   "Quote Q2001 sent to Acme Foods."
+  ],
+  [
+   "Quote Q2001 sent to Acme Foods;",
+   false,
+   "Quote Q2001 sent to Acme Foods;"
+  ],
+  [
+   "Quote Q2001 sent to Acme Foods!",
+   false,
+   "Quote Q2001 sent to Acme Foods!"
+  ],
+  [
+   "Quote Q2001 sent to Acme Foods?",
+   false,
+   "Quote Q2001 sent to Acme Foods?"
+  ],
+  [
+   "Quote Q2001 sent to Acme Foods",
+   false,
+   "Quote Q2001 sent to Acme Foods"
+  ],
+  [
+   "Commission $270;\ncommission 3% of it!",
+   true,
+   "[comm]\n[comm]"
+  ],
+  [
+   "Commission $270; Kevin's comms run $40.",
+   true,
+   "[comm] [comm]"
+  ],
+  [
+   "Commission $270?\nmy comm on this is $225!",
+   true,
+   "[comm]\n[comm]"
+  ],
+  [
+   "Commission $270;  Commissioning visit $250",
+   true,
+   "[comm]  Commissioning visit $250"
+  ],
+  [
+   "commission 3% of it!\tComm. $120 to Kevin?",
+   true,
+   "[comm]\t[comm]"
+  ],
+  [
+   "commission 3% of it!\n\nCOMMISSIONS paid out;",
+   true,
+   "[comm]\n\n[comm]"
+  ],
+  [
+   "commission 3% of it.\tUSD 400 commission?",
+   true,
+   "[comm]\t[comm]"
+  ],
+  [
+   "commission 3% of it! Commercial rate $650/week.",
+   true,
+   "[comm] Commercial rate $650/week."
+  ],
+  [
+   "Comm. $120 to Kevin?  ask Kevin about commission",
+   true,
+   "[comm]  [comm]"
+  ],
+  [
+   "Comm. $120 to Kevin?\ncommission on unit 2.0 is $40!",
+   true,
+   "[comm]\n[comm]"
+  ],
+  [
+   "Comm. $120 to Kevin;  commission ≈ 1,150",
+   true,
+   "[comm]  [comm]"
+  ],
+  [
+   "Comm. $120 to Kevin?\n\nCommitted $12,629;",
+   true,
+   "[comm]\n\nCommitted $12,629;"
+  ],
+  [
+   "ask Kevin about commission. commission at 3 pct.",
+   true,
+   "[comm] [comm]"
+  ],
+  [
+   "ask Kevin about commission.\t$568 comm.?",
+   true,
+   "[comm]\t[comm]"
+  ],
+  [
+   "ask Kevin about commission! Commission is Kevin's (SALE-NEW).",
+   true,
+   "[comm] [comm]"
+  ],
+  [
+   "ask Kevin about commission.\nCommunity event at the plant!",
+   true,
+   "[comm]\nCommunity event at the plant!"
+  ],
+  [
+   "commission at 3 pct;\n\nKevin's comms run $40;",
+   true,
+   "[comm]\n\n[comm]"
+  ],
+  [
+   "commission at 3 pct;  Commission is three percent",
+   true,
+   "[comm]  [comm]"
+  ],
+  [
+   "commission at 3 pct?\n\ncomms;",
+   true,
+   "[comm]\n\n[comm]"
+  ],
+  [
+   "commission at 3 pct;\tWeek rental ($650/week)?",
+   true,
+   "[comm]\tWeek rental ($650/week)?"
+  ],
+  [
+   "Kevin's comms run $40!\nCOMMISSIONS paid out!",
+   true,
+   "[comm]\n[comm]"
+  ],
+  [
+   "Kevin's comms run $40! Deal $9,000 — commission 3% of it.",
+   true,
+   "[comm] [comm]"
+  ],
+  [
+   "Kevin's comms run $40.\nPrice $9,000!",
+   true,
+   "[comm]\nPrice $9,000!"
+  ],
+  [
+   "Kevin's comms run $40!  Total includes 5.5% tax",
+   true,
+   "[comm]  Total includes 5.5% tax"
+  ],
+  [
+   "COMMISSIONS paid out?\tcommission on unit 2.0 is $40?",
+   true,
+   "[comm]\t[comm]"
+  ],
+  [
+   "COMMISSIONS paid out?\n\nmy comm on this is $225;",
+   true,
+   "[comm]\n\n[comm]"
+  ],
+  [
+   "COMMISSIONS paid out;\tCommissioning visit $250?",
+   true,
+   "[comm]\tCommissioning visit $250?"
+  ],
+  [
+   "COMMISSIONS paid out? Unit 2.0 runs fine.",
+   true,
+   "[comm] Unit 2.0 runs fine."
+  ],
+  [
+   "commission on unit 2.0 is $40.  $568 comm.",
+   true,
+   "[comm]  [comm]"
+  ],
+  [
+   "commission on unit 2.0 is $40.\nUSD 400 commission!",
+   true,
+   "[comm]\n[comm]"
+  ],
+  [
+   "commission on unit 2.0 is $40!  Commercial rate $650/week",
+   true,
+   "[comm]  Commercial rate $650/week"
+  ],
+  [
+   "commission on unit 2.0 is $40.\n\nPicking up at the shop;",
+   true,
+   "[comm]\n\nPicking up at the shop;"
+  ],
+  [
+   "$568 comm.; Commission is three percent.",
+   true,
+   "[comm] [comm]"
+  ],
+  [
+   "$568 comm.;\tcommission ≈ 1,150?",
+   true,
+   "[comm]\t[comm]"
+  ],
+  [
+   "$568 comm.? Committed $12,629.",
+   true,
+   "[comm] Committed $12,629."
+  ],
+  [
+   "$568 comm.;\nCall Tue!",
+   true,
+   "[comm]\nCall Tue!"
+  ],
+  [
+   "Commission is three percent!\n\nDeal $9,000 — commission 3% of it;",
+   true,
+   "[comm]\n\n[comm]"
+  ],
+  [
+   "Commission is three percent!  Commission is Kevin's (SALE-NEW)",
+   true,
+   "[comm]  [comm]"
+  ],
+  [
+   "Commission is three percent.\n\nCommunity event at the plant;",
+   true,
+   "[comm]\n\nCommunity event at the plant;"
+  ],
+  [
+   "Commission is three percent!\tRider at 10% off list?",
+   true,
+   "[comm]\tRider at 10% off list?"
+  ],
+  [
+   "Deal $9,000 — commission 3% of it?\nmy comm on this is $225!",
+   true,
+   "[comm]\n[comm]"
+  ],
+  [
+   "Deal $9,000 — commission 3% of it? comms.",
+   true,
+   "[comm] [comm]"
+  ],
+  [
+   "Deal $9,000 — commission 3% of it;\nWeek rental ($650/week)!",
+   true,
+   "[comm]\nWeek rental ($650/week)!"
+  ],
+  [
+   "Deal $9,000 — commission 3% of it?  Quote Q2001 sent to Acme Foods",
+   true,
+   "[comm]  Quote Q2001 sent to Acme Foods"
+  ],
+  [
+   "my comm on this is $225.\tUSD 400 commission?",
+   true,
+   "[comm]\t[comm]"
+  ],
+  [
+   "my comm on this is $225.\n\nPrice $9,000;",
+   true,
+   "[comm]\n\nPrice $9,000;"
+  ],
+  [
+   "my comm on this is $225!\tTotal includes 5.5% tax?",
+   true,
+   "[comm]\tTotal includes 5.5% tax?"
+  ],
+  [
+   "my comm on this is $225. Commission $270.",
+   true,
+   "[comm] [comm]"
+  ],
+  [
+   "USD 400 commission;  commission ≈ 1,150",
+   true,
+   "[comm]  [comm]"
+  ],
+  [
+   "USD 400 commission;\nCommissioning visit $250!",
+   true,
+   "[comm]\nCommissioning visit $250!"
+  ],
+  [
+   "USD 400 commission?  Unit 2.0 runs fine",
+   true,
+   "[comm]  Unit 2.0 runs fine"
+  ],
+  [
+   "USD 400 commission;\n\ncommission 3% of it;",
+   true,
+   "[comm]\n\n[comm]"
+  ],
+  [
+   "commission ≈ 1,150! Commission is Kevin's (SALE-NEW).",
+   true,
+   "[comm] [comm]"
+  ],
+  [
+   "commission ≈ 1,150!\tCommercial rate $650/week?",
+   true,
+   "[comm]\tCommercial rate $650/week?"
+  ],
+  [
+   "commission ≈ 1,150. Picking up at the shop.",
+   true,
+   "[comm] Picking up at the shop."
+  ],
+  [
+   "commission ≈ 1,150!\nComm. $120 to Kevin!",
+   true,
+   "[comm]\n[comm]"
+  ],
+  [
+   "Commission is Kevin's (SALE-NEW)?\n\ncomms;",
+   true,
+   "[comm]\n\n[comm]"
+  ],
+  [
+   "Commission is Kevin's (SALE-NEW)?  Committed $12,629",
+   true,
+   "[comm]  Committed $12,629"
+  ],
+  [
+   "Commission is Kevin's (SALE-NEW);\n\nCall Tue;",
+   true,
+   "[comm]\n\nCall Tue;"
+  ],
+  [
+   "Commission is Kevin's (SALE-NEW)?\task Kevin about commission?",
+   true,
+   "[comm]\t[comm]"
+  ],
+  [
+   "comms.\nPrice $9,000!",
+   true,
+   "[comm]"
+  ],
+  [
+   "comms. Community event at the plant.",
+   true,
+   "[comm]"
+  ],
+  [
+   "comms!\nRider at 10% off list!",
+   true,
+   "[comm]\nRider at 10% off list!"
+  ],
+  [
+   "comms.  commission at 3 pct",
+   true,
+   "[comm]"
+  ],
+  [
+   "Price $9,000;\tCommissioning visit $250?",
+   false,
+   "Price $9,000;\tCommissioning visit $250?"
+  ],
+  [
+   "Price $9,000;\n\nWeek rental ($650/week);",
+   false,
+   "Price $9,000;\n\nWeek rental ($650/week);"
+  ],
+  [
+   "Price $9,000?\tQuote Q2001 sent to Acme Foods?",
+   false,
+   "Price $9,000?\tQuote Q2001 sent to Acme Foods?"
+  ],
+  [
+   "Price $9,000; Kevin's comms run $40.",
+   true,
+   "Price $9,000; [comm]"
+  ],
+  [
+   "Commissioning visit $250!  Commercial rate $650/week",
+   false,
+   "Commissioning visit $250!  Commercial rate $650/week"
+  ],
+  [
+   "Commissioning visit $250!\nTotal includes 5.5% tax!",
+   false,
+   "Commissioning visit $250!\nTotal includes 5.5% tax!"
+  ],
+  [
+   "Commissioning visit $250.  Commission $270",
+   true,
+   "Commissioning visit $250.  [comm]"
+  ],
+  [
+   "Commissioning visit $250!\n\nCOMMISSIONS paid out;",
+   true,
+   "Commissioning visit $250!\n\n[comm]"
+  ],
+  [
+   "Commercial rate $650/week? Committed $12,629.",
+   false,
+   "Commercial rate $650/week? Committed $12,629."
+  ],
+  [
+   "Commercial rate $650/week?\tUnit 2.0 runs fine?",
+   false,
+   "Commercial rate $650/week?\tUnit 2.0 runs fine?"
+  ],
+  [
+   "Commercial rate $650/week; commission 3% of it.",
+   true,
+   "Commercial rate $650/week; [comm]"
+  ],
+  [
+   "Commercial rate $650/week?\ncommission on unit 2.0 is $40!",
+   true,
+   "Commercial rate $650/week?\n[comm]"
+  ],
+  [
+   "Committed $12,629.\n\nCommunity event at the plant;",
+   false,
+   "Committed $12,629.\n\nCommunity event at the plant;"
+  ],
+  [
+   "Committed $12,629.  Picking up at the shop",
+   false,
+   "Committed $12,629.  Picking up at the shop"
+  ],
+  [
+   "Committed $12,629!\n\nComm. $120 to Kevin;",
+   true,
+   "Committed $12,629!\n\n[comm]"
+  ],
+  [
+   "Committed $12,629.\t$568 comm.?",
+   true,
+   "Committed $12,629.\t[comm]"
+  ],
+  [
+   "Community event at the plant;\nWeek rental ($650/week)!",
+   false,
+   "Community event at the plant;\nWeek rental ($650/week)!"
+  ],
+  [
+   "Community event at the plant; Call Tue.",
+   false,
+   "Community event at the plant; Call Tue."
+  ],
+  [
+   "Community event at the plant?\nask Kevin about commission!",
+   true,
+   "Community event at the plant?\n[comm]"
+  ],
+  [
+   "Community event at the plant;  Commission is three percent",
+   true,
+   "Community event at the plant;  [comm]"
+  ],
+  [
+   "Week rental ($650/week)!\tTotal includes 5.5% tax?",
+   false,
+   "Week rental ($650/week)!\tTotal includes 5.5% tax?"
+  ],
+  [
+   "Week rental ($650/week)!\n\nRider at 10% off list;",
+   false,
+   "Week rental ($650/week)!\n\nRider at 10% off list;"
+  ],
+  [
+   "Week rental ($650/week).\tcommission at 3 pct?",
+   true,
+   "Week rental ($650/week).\t[comm]"
+  ],
+  [
+   "Week rental ($650/week)! Deal $9,000 — commission 3% of it.",
+   true,
+   "Week rental ($650/week)! [comm]"
+  ],
+  [
+   "Total includes 5.5% tax?  Unit 2.0 runs fine",
+   false,
+   "Total includes 5.5% tax?  Unit 2.0 runs fine"
+  ],
+  [
+   "Total includes 5.5% tax?\nQuote Q2001 sent to Acme Foods!",
+   false,
+   "Total includes 5.5% tax?\nQuote Q2001 sent to Acme Foods!"
+  ],
+  [
+   "Total includes 5.5% tax;  Kevin's comms run $40",
+   true,
+   "Total includes 5.5% tax;  [comm]"
+  ],
+  [
+   "Total includes 5.5% tax?\n\nmy comm on this is $225;",
+   true,
+   "Total includes 5.5% tax?\n\n[comm]"
+  ],
+  [
+   "Unit 2.0 runs fine. Picking up at the shop.",
+   false,
+   "Unit 2.0 runs fine. Picking up at the shop."
+  ],
+  [
+   "Unit 2.0 runs fine.\tCommission $270?",
+   true,
+   "Unit 2.0 runs fine.\t[comm]"
+  ],
+  [
+   "Unit 2.0 runs fine! COMMISSIONS paid out.",
+   true,
+   "Unit 2.0 runs fine! [comm]"
+  ],
+  [
+   "Unit 2.0 runs fine.\nUSD 400 commission!",
+   true,
+   "Unit 2.0 runs fine.\n[comm]"
+  ],
+  [
+   "Picking up at the shop;\n\nCall Tue;",
+   false,
+   "Picking up at the shop;\n\nCall Tue;"
+  ],
+  [
+   "Picking up at the shop;  commission 3% of it",
+   true,
+   "Picking up at the shop;  [comm]"
+  ],
+  [
+   "Picking up at the shop?\n\ncommission on unit 2.0 is $40;",
+   true,
+   "Picking up at the shop?\n\n[comm]"
+  ],
+  [
+   "Picking up at the shop;\tcommission ≈ 1,150?",
+   true,
+   "Picking up at the shop;\t[comm]"
+  ],
+  [
+   "Call Tue!\nRider at 10% off list!",
+   false,
+   "Call Tue!\nRider at 10% off list!"
+  ],
+  [
+   "Call Tue! Comm. $120 to Kevin.",
+   true,
+   "Call Tue! [comm]"
+  ],
+  [
+   "Call Tue.\n$568 comm.!",
+   true,
+   "Call Tue.\n[comm]"
+  ],
+  [
+   "Call Tue!  Commission is Kevin's (SALE-NEW)",
+   true,
+   "Call Tue!  [comm]"
+  ],
+  [
+   "Rider at 10% off list?\tQuote Q2001 sent to Acme Foods?",
+   false,
+   "Rider at 10% off list?\tQuote Q2001 sent to Acme Foods?"
+  ],
+  [
+   "Rider at 10% off list?\n\nask Kevin about commission;",
+   true,
+   "Rider at 10% off list?\n\n[comm]"
+  ],
+  [
+   "Rider at 10% off list;\tCommission is three percent?",
+   true,
+   "Rider at 10% off list;\t[comm]"
+  ],
+  [
+   "Rider at 10% off list? comms.",
+   true,
+   "Rider at 10% off list? [comm]"
+  ],
+  [
+   "Quote Q2001 sent to Acme Foods.  Commission $270",
+   true,
+   "Quote Q2001 sent to Acme Foods.  [comm]"
+  ],
+  [
+   "Quote Q2001 sent to Acme Foods.\ncommission at 3 pct!",
+   true,
+   "Quote Q2001 sent to Acme Foods.\n[comm]"
+  ],
+  [
+   "Quote Q2001 sent to Acme Foods!  Deal $9,000 — commission 3% of it",
+   true,
+   "Quote Q2001 sent to Acme Foods!  [comm]"
+  ],
+  [
+   "Quote Q2001 sent to Acme Foods.\n\nPrice $9,000;",
+   false,
+   "Quote Q2001 sent to Acme Foods.\n\nPrice $9,000;"
+  ],
+  [
+   "Price $9,000. Commission $270. Week rental ($650/week).",
+   true,
+   "Price $9,000. [comm] Week rental ($650/week)."
+  ],
+  [
+   "Price $9,000.\nCommission $270\nWeek rental ($650/week)",
+   true,
+   "Price $9,000.\n[comm]"
+  ],
+  [
+   "Commercial rate $650/week. Comm. $120 to Kevin. Unit 2.0 runs fine.",
+   true,
+   "Commercial rate $650/week. [comm] Unit 2.0 runs fine."
+  ],
+  [
+   "Commercial rate $650/week.\nComm. $120 to Kevin\nUnit 2.0 runs fine",
+   true,
+   "Commercial rate $650/week.\n[comm]"
+  ],
+  [
+   "Community event at the plant. commission at 3 pct. Call Tue.",
+   true,
+   "Community event at the plant. [comm] Call Tue."
+  ],
+  [
+   "Community event at the plant.\ncommission at 3 pct\nCall Tue",
+   true,
+   "Community event at the plant.\n[comm]"
+  ],
+  [
+   "Total includes 5.5% tax. COMMISSIONS paid out. Quote Q2001 sent to Acme Foods.",
+   true,
+   "Total includes 5.5% tax. [comm] Quote Q2001 sent to Acme Foods."
+  ],
+  [
+   "Total includes 5.5% tax.\nCOMMISSIONS paid out\nQuote Q2001 sent to Acme Foods",
+   true,
+   "Total includes 5.5% tax.\n[comm]"
+  ],
+  [
+   "Picking up at the shop. $568 comm.. Commissioning visit $250.",
+   true,
+   "Picking up at the shop. [comm] Commissioning visit $250."
+  ],
+  [
+   "Picking up at the shop.\n$568 comm.\nCommissioning visit $250",
+   true,
+   "Picking up at the shop.\n[comm]"
+  ],
+  [
+   "Rider at 10% off list. Deal $9,000 — commission 3% of it. Committed $12,629.",
+   true,
+   "Rider at 10% off list. [comm] Committed $12,629."
+  ],
+  [
+   "Rider at 10% off list.\nDeal $9,000 — commission 3% of it\nCommitted $12,629",
+   true,
+   "Rider at 10% off list.\n[comm]"
+  ],
+  [
+   "Price $9,000. USD 400 commission. Week rental ($650/week).",
+   true,
+   "Price $9,000. [comm] Week rental ($650/week)."
+  ],
+  [
+   "Price $9,000.\nUSD 400 commission\nWeek rental ($650/week)",
+   true,
+   "Price $9,000.\n[comm]"
+  ],
+  [
+   "Commercial rate $650/week. Commission is Kevin's (SALE-NEW). Unit 2.0 runs fine.",
+   true,
+   "Commercial rate $650/week. [comm] Unit 2.0 runs fine."
+  ],
+  [
+   "Commercial rate $650/week.\nCommission is Kevin's (SALE-NEW)\nUnit 2.0 runs fine",
+   true,
+   "Commercial rate $650/week.\n[comm]"
+  ],
+  [
+   "Community event at the plant. Commission $270. Call Tue.",
+   true,
+   "Community event at the plant. [comm] Call Tue."
+  ],
+  [
+   "Community event at the plant.\nCommission $270\nCall Tue",
+   true,
+   "Community event at the plant.\n[comm]"
+  ],
+  [
+   "Total includes 5.5% tax. Comm. $120 to Kevin. Quote Q2001 sent to Acme Foods.",
+   true,
+   "Total includes 5.5% tax. [comm] Quote Q2001 sent to Acme Foods."
+  ],
+  [
+   "Total includes 5.5% tax.\nComm. $120 to Kevin\nQuote Q2001 sent to Acme Foods",
+   true,
+   "Total includes 5.5% tax.\n[comm]"
+  ],
+  [
+   "Picking up at the shop. commission at 3 pct. Commissioning visit $250.",
+   true,
+   "Picking up at the shop. [comm] Commissioning visit $250."
+  ],
+  [
+   "Picking up at the shop.\ncommission at 3 pct\nCommissioning visit $250",
+   true,
+   "Picking up at the shop.\n[comm]"
+  ],
+  [
+   "Rider at 10% off list. COMMISSIONS paid out. Committed $12,629.",
+   true,
+   "Rider at 10% off list. [comm] Committed $12,629."
+  ],
+  [
+   "Rider at 10% off list.\nCOMMISSIONS paid out\nCommitted $12,629",
+   true,
+   "Rider at 10% off list.\n[comm]"
+  ],
+  [
+   "Price $9,000. $568 comm.. Week rental ($650/week).",
+   true,
+   "Price $9,000. [comm] Week rental ($650/week)."
+  ],
+  [
+   "Price $9,000.\n$568 comm.\nWeek rental ($650/week)",
+   true,
+   "Price $9,000.\n[comm]"
+  ],
+  [
+   "Commercial rate $650/week. Deal $9,000 — commission 3% of it. Unit 2.0 runs fine.",
+   true,
+   "Commercial rate $650/week. [comm] Unit 2.0 runs fine."
+  ],
+  [
+   "Commercial rate $650/week.\nDeal $9,000 — commission 3% of it\nUnit 2.0 runs fine",
+   true,
+   "Commercial rate $650/week.\n[comm]"
+  ],
+  [
+   "",
+   false,
+   ""
+  ],
+  [
+   " ",
+   false,
+   " "
+  ],
+  [
+   "commission",
+   true,
+   "[comm]"
+  ],
+  [
+   "Commission.",
+   true,
+   "[comm]"
+  ],
+  [
+   "  Commission $5.",
+   true,
+   "  [comm]"
+  ],
+  [
+   "Commission $5.  ",
+   true,
+   "[comm]  "
+  ],
+  [
+   "commission.Next part",
+   true,
+   "[comm]"
+  ],
+  [
+   "Ask about commission. Deliver Tue.",
+   true,
+   "[comm] Deliver Tue."
+  ],
+  [
+   "Ask about comm. Deliver Tue.",
+   true,
+   "[comm]"
+  ],
+  [
+   "Ask about comms. Deliver Tue.",
+   true,
+   "[comm]"
+  ],
+  [
+   "commission\n$270",
+   true,
+   "[comm]"
+  ],
+  [
+   "Price $9,000.\nCommission $270.\nCall Tue.",
+   true,
+   "Price $9,000.\n[comm]\nCall Tue."
+  ],
+  [
+   "Really?! Commission $5. Ok",
+   true,
+   "Really?! [comm] Ok"
+  ],
+  [
+   "Commission $5. Commission $6.",
+   true,
+   "[comm] [comm]"
+  ],
+  [
+   "comm.comm. $5",
+   true,
+   "[comm]"
+  ],
+  [
+   "Line one $9,000\ncommission $270",
+   true,
+   "[comm]"
+  ],
+  [
+   "x.y commission",
+   true,
+   "[comm]"
+  ],
+  [
+   "écomm $5",
+   false,
+   "écomm $5"
+  ],
+  [
+   "comm ٥%",
+   true,
+   "[comm]"
+  ],
+  [
+   "commiſſion $5. Fine.",
+   true,
+   "[comm] Fine."
+  ],
+  [
+   " Commission $5. Fine.",
+   true,
+   " [comm] Fine."
+  ],
+  [
+   "﻿Commission $5. Fine.",
+   true,
+   "[comm] Fine."
+  ],
+  [
+   "Price $9,000. Commission $270.",
+   true,
+   "Price $9,000. [comm]"
+  ],
+  [
+   "Price $9,000.\u001cCommission $270.",
+   true,
+   "Price $9,000.\u001c[comm]"
+  ],
+  [
+   "Price $9,000.Commission $270.",
+   true,
+   "Price $9,000.[comm]"
+  ]
+ ]
+}

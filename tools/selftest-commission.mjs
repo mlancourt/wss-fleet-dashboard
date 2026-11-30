@@ -4,9 +4,11 @@
  * confirmed for the Worker 2026-11-30): a service token sees every figure
  * EXCEPT commissions, earned or potential.
  *
- *   1. worker/commission.js against the ENGINE's own cases (wss_service.py
- *      _NEAR_RX + selftest_commission.py), pinned as a table: the expected
- *      strings are what the engine's strip_commission returns, verbatim.
+ *   1. worker/commission.js against the engine's rule (E-05, Matt 2026-11-30:
+ *      a sentence that says commission does not ship): the contract table,
+ *      pinned identically in the engine's selftest_commission.py, plus
+ *      tools/fixtures/commission-cases.json — the engine's own strip_commission
+ *      answers for 300+ invented strings (tools/make-commission-fixture.py).
  *   2. GET /api/data for a service token: the commission data gone (T-23), the
  *      dollar figures kept (the 2026-11-30 contract).
  *   3. pending[] for a service token: a commission figure typed into a note is
@@ -15,8 +17,9 @@
  * Drives the REAL worker/worker.js against an in-memory KV. ALL DATA IS FAKE.
  */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import worker from '../worker/worker.js';
-import { hasCommissionFigure, stripCommission, sweepCommission, isCommissionKey } from '../worker/commission.js';
+import { hasCommissionFigure, saysCommission, stripCommission, sweepCommission, isCommissionKey } from '../worker/commission.js';
 
 let passed = 0;
 const check = async (name, fn) => { await fn(); passed++; console.log(`  ok  ${name}`); };
@@ -25,54 +28,63 @@ console.log('commission self-test (T-01 · T-23 · the service money line)');
 
 /* ============================================== 1. the engine's rule, ported */
 
-// [text, has_commission_figure, strip_commission] — the engine's answers, pinned (run through wss_service._NEAR_RX).
-// The engine's own cases, with invented names and figures (the repo is public): same shapes, same gaps.
-const ENGINE = [
-  ["Week rental on a Micro HD scrubber that Sam got last time ($640/week). Picking up at the shop.", false, "Week rental on a Micro HD scrubber that Sam got last time ($640/week). Picking up at the shop."],
-  ["Committed $11,240 / $437 comm.", true, "Committed $11,240 / [comm] comm."],   // only the nearest figure — the deal value stays
-  ["Kevin earns 3.5% commission on this", true, "Kevin earns [comm] commission on this"],
-  ["PO in → $437 comm.", true, "PO in → [comm] comm."],
-  ["Commissioning visit $240", false, "Commissioning visit $240"],   // startup, not pay
-  ["Commercial rate $640/week", false, "Commercial rate $640/week"],
-  ["Rider at 12% off list. QBO total includes 5.5% tax. Ordered By: Dana. Commission is Kevin's (SALE-NEW).", false, "Rider at 12% off list. QBO total includes 5.5% tax. Ordered By: Dana. Commission is Kevin's (SALE-NEW)."],   // across sentences: not one
-  ["his commission of $1,100 lands in Nov", true, "his commission of [comm] lands in Nov"],
-  ["Comm. $110 to Kevin", true, "Comm. [comm] to Kevin"],   // "Comm." doesn't break the sentence
-  ["commission for the Acme Mini sweeper rental conversion is $390", true, "commission for the Acme Mini sweeper rental conversion is [comm]"],
-  ["Kevin's commission ≈ 1,150", true, "Kevin's commission ≈ [comm]"],   // a bare number right after the word
-  ["USD 400 commission", true, "[comm] commission"],
-  ["12 percent commission", true, "[comm] commission"],
-  ["commission on unit 2.0 is $35", true, "commission on unit 2.0 is [comm]"],   // "2.0" doesn't break the sentence
-  ["commission $1.1k", true, "commission [comm]"],
-  ["ask Kevin about commission", false, "ask Kevin about commission"],
-  ["Mission Control: $437 comm. on this one", true, "Mission Control: [comm] comm. on this one"],
-  ["my comm on this is $225", true, "my comm on this is [comm]"],
-  ["Commission: $300. Deal is $9,000.", true, "Commission: [comm]. Deal is $9,000."],
-  ["Deal $9,000 — commission 3% of it", true, "Deal [comm] — commission 3% of it"],   // the engine's leftmost match: kept as the engine ships it
-  ["comm. $50; quote $1,200", true, "comm. [comm]; quote $1,200"],
+// The contract (Matt 2026-11-30, E-05) — invented data, pinned identically in the engine's selftest_commission.py.
+const CONTRACT = [
+  ['Deal $9,000 — commission 3% of it', '[comm]'],
+  ['Price $9,000. Commission $270.', 'Price $9,000. [comm]'],
+  ['Price $9,000. Commission is three percent. Call Tue.', 'Price $9,000. [comm] Call Tue.'],
+  ['commission\n$270', '[comm]'],
+  ['Comm. $120 to Kevin', '[comm]'],
+  ['commission at 3 pct', '[comm]'],
+  ['ask Kevin about commission', '[comm]'],
+  ["Rider at 10% off list. Total includes 5.5% tax. Commission is Kevin's (SALE-NEW).", 'Rider at 10% off list. Total includes 5.5% tax. [comm]'],
+  ['Commissioning visit $250', 'Commissioning visit $250'],
+  ['Commercial rate $650/week', 'Commercial rate $650/week'],
+  ['Week rental ($650/week). Picking up at the shop.', 'Week rental ($650/week). Picking up at the shop.'],
+  ['commission on unit 2.0 is $40', '[comm]'],
 ];
 
-await check(`the engine's own cases (invented data), as the engine answers them (${ENGINE.length})`, () => {
-  for (const [text, has, stripped] of ENGINE) {
-    assert.equal(hasCommissionFigure(text), has, `has: ${text}`);
-    assert.equal(stripCommission(text), stripped, `strip: ${text}`);
+await check(`the contract table: a sentence that says commission does not ship (${CONTRACT.length})`, () => {
+  for (const [text, want] of CONTRACT) {
+    assert.equal(stripCommission(text), want, `strip: ${JSON.stringify(text)}`);
+    assert.equal(saysCommission(text), text !== want, `says: ${JSON.stringify(text)}`);
   }
 });
 
-await check('non-ASCII and line breaks follow Python re (\\w, \\d and "." are Unicode / newline-only there)', () => {
-  assert.equal(stripCommission('écomm $5'), 'écomm $5', 'é is a word character: no \\b before comm');
-  assert.equal(stripCommission('comm ٥%'), 'comm [comm]', 'an Arabic-Indic digit is \\d in Python');
-  assert.equal(stripCommission('comm\r $5'), 'comm\r [comm]', "\\r is inside Python's '.'");
-  assert.equal(stripCommission('comm\n $5'), 'comm\n $5', '\\n is not');
+await check('the edges the engine pins: two sentences stay two, "commission." ends its sentence, whitespace stays, no keyword = byte-identical', () => {
+  assert.equal(stripCommission('Commission $270. Comm. $40 more.'), '[comm] [comm]');
+  assert.equal(stripCommission('Ask about commission. Deliver Tue.'), '[comm] Deliver Tue.', 'the full word\'s dot ends a sentence (Matt 2026-11-30)');
+  assert.equal(stripCommission('Ask about comm. Deliver Tue.'), '[comm]', 'the short form\'s dot is the keyword\'s');
+  assert.equal(stripCommission('Price $9,000.\n  Commission $270. Call.'), 'Price $9,000.\n  [comm] Call.');
+  for (const t of ['Committed $12,629.', 'Community day; $5 lunch.', 'commissioning\n$250.']) assert.equal(stripCommission(t), t);
   assert.equal(stripCommission(null), '');
+  assert.ok(hasCommissionFigure('Comm. $120 to Kevin') && !hasCommissionFigure('ask Kevin about commission'), 'the warning\'s detector is unchanged');
 });
 
-await check('sweepCommission: every string at any depth, commission keys dropped, docs skipped as the engine skips them, a copy', () => {
-  const v = { note: 'my comm on this is $225', n: 5, list: ['commission $10', { deep: 'Comm. $1' }], potential_commission: 90, comm: 1,
-    comments: 'kept key', docs: [{ name: 'Commission 5% sheet.pdf' }] };
+const FIXTURE = JSON.parse(readFileSync(new URL('./fixtures/commission-cases.json', import.meta.url), 'utf8'));
+
+await check(`the engine's own answers: tools/fixtures/commission-cases.json (${FIXTURE.cases.length} rows, from wss_service.strip_commission)`, () => {
+  assert.ok(FIXTURE.cases.length >= 200, 'at least 200 rows');
+  for (const [text, says, want] of FIXTURE.cases) {
+    assert.equal(stripCommission(text), want, `strip: ${JSON.stringify(text)}`);
+    assert.equal(saysCommission(text), says, `says: ${JSON.stringify(text)}`);
+  }
+});
+
+await check('non-ASCII follows Python re (\\w, \\d, \\s are Unicode there; \\ufeff is not \\s)', () => {
+  assert.equal(stripCommission('écomm $5'), 'écomm $5', 'é is a word character: no \\b before comm');
+  assert.equal(stripCommission('Price $9.\u0085Commission $2.'), 'Price $9.\u0085[comm]', '\\x85 is Python whitespace');
+  assert.equal(stripCommission('﻿Commission $5. Fine.'), '[comm] Fine.', '\\ufeff is JS whitespace, not Python\'s');
+});
+
+await check('sweepCommission: every string at any depth, commission keys dropped, free-text keys swept, docs skipped, a copy', () => {
+  const v = { note: 'Call Tue. my comm on this is $225', n: 5, list: ['commission $10', { deep: 'Comm. $1' }], potential_commission: 90, comm: 1,
+    comments: 'kept key', docs: [{ name: 'Commission 5% sheet.pdf' }],
+    machines: { 'K12 comm $450': 2, 'Acme 20 comm. note': 3, 'XR-34': 1 }, reasons: { 'Comm. too high': 'x', 'comm. ask': 'y', PRICE: 4 } };
   const out = sweepCommission(v);
-  assert.deepEqual(out, { note: 'my comm on this is [comm]', n: 5, list: ['commission [comm]', { deep: 'Comm. [comm]' }], comments: 'kept key',
-    docs: [{ name: 'Commission 5% sheet.pdf' }] });
-  assert.equal(v.note, 'my comm on this is $225', 'the input is untouched');
+  assert.deepEqual(out, { note: 'Call Tue. [comm]', n: 5, list: ['[comm]', { deep: '[comm]' }], comments: 'kept key',
+    docs: [{ name: 'Commission 5% sheet.pdf' }], machines: { '[comm]': 5, 'XR-34': 1 }, reasons: { '[comm]': 'x', PRICE: 4 } });
+  assert.equal(v.note, 'Call Tue. my comm on this is $225', 'the input is untouched');
   for (const k of ['potential_commission', 'commission_rates', 'committed_commission', 'comm', 'COMMS', 'x_comm']) assert.ok(isCommissionKey(k), k);
   for (const k of ['comments', 'committed_value', 'commercial', 'value', 'total']) assert.ok(!isCommissionKey(k), k);
 });
@@ -172,13 +184,13 @@ await check('a missing or malformed money_fields cannot open the commission gate
 });
 
 const COMM_NOTE = 'my comm on this is $225';
-const COMM_SHOWN = 'my comm on this is [comm]';
+const COMM_SHOWN = '[comm]';
 
 await check('T-01 · a commission figure typed into a pending lead/parts note reaches service as [comm]; sales and owner read it as typed', async () => {
   const post = async (role, body) => { const r = await call('POST', '/api/event', { role, body }); assert.equal(r.status, 201, JSON.stringify(await r.clone().json())); return r.json(); };
   const ids = [];
   ids.push((await post('sales', { action: 'lead_update', payload: { lead: 'L1001', note: COMM_NOTE } })).id);
-  ids.push((await post('sales', { action: 'lead_update', payload: { lead: 'L1001', next_action: `call Friday — ${COMM_NOTE}` } })).id);
+  ids.push((await post('sales', { action: 'lead_update', payload: { lead: 'L1001', next_action: `call Friday. ${COMM_NOTE}` } })).id);
   ids.push((await post('sales', { action: 'lead_open', payload: { customer: 'Gamma Co', source: 'PHONE', interest: 'SALE-NEW', priority: 'MEDIUM', note: COMM_NOTE, value: 8000 } })).id);
   ids.push((await post('owner', { action: 'lead_close', payload: { lead: 'L1002', outcome: 'LOST', reason: 'PRICE', note: COMM_NOTE } })).id);
   ids.push((await post('service', { action: 'parts_update', payload: { order: 'P1001', note: COMM_NOTE } })).id);
@@ -188,7 +200,7 @@ await check('T-01 · a commission figure typed into a pending lead/parts note re
   const byId = new Map(svc.body.pending.map((e) => [e.id, e]));
   const p = (i) => byId.get(ids[i]).payload;
   assert.equal(p(0).note, COMM_SHOWN, 'lead_update note');
-  assert.equal(p(1).next_action, `call Friday — ${COMM_SHOWN}`, 'next_action');
+  assert.equal(p(1).next_action, 'call Friday. [comm]', 'next_action: the sentence before it ships');
   assert.equal(p(2).note, COMM_SHOWN, 'lead_open note');
   assert.equal(p(2).value, 8000, 'a pending lead value rides as sent');
   assert.equal(p(3).note, COMM_SHOWN, 'lead_close note');
@@ -206,14 +218,14 @@ await check('T-01 · a commission figure typed into a pending lead/parts note re
   assert.equal(ack.status, 200);
 });
 
-await check('T-01 · the pending copy is exactly what commission_sweep ships: the engine table, through a pending note', async () => {
+await check('T-01 · the pending copy is exactly what commission_sweep ships: the contract table, through a pending note', async () => {
   const ids = [];
-  for (const [text] of ENGINE) {
+  for (const [text] of CONTRACT) {
     const r = await call('POST', '/api/event', { role: 'sales', body: { action: 'lead_update', payload: { lead: 'L1001', note: text } } });
     ids.push((await r.json()).id);
   }
   const pend = new Map((await read('service')).body.pending.map((e) => [e.id, e]));
-  ENGINE.forEach(([, , stripped], i) => assert.equal(pend.get(ids[i]).payload.note, stripped));
+  CONTRACT.forEach(([, stripped], i) => assert.equal(pend.get(ids[i]).payload.note, stripped));
   await call('POST', '/api/admin/events/ack', { admin: true, body: { ids } });
 });
 

@@ -48,6 +48,9 @@
  * same sentence (or a bare number right after it) — the rule of the engine's
  * wss_service.has_commission_figure(), ported ONCE in worker/commission.js and
  * imported here, so the Worker's pending redaction and this check never drift.
+ * E-05 (Matt 2026-11-30): the engine now ships no sentence that says commission
+ * at all (`[comm]`, whole), so this figure check is the looser, older bar — it
+ * still holds, and still names the row if the engine ever regresses.
  *
  * D65 extends the gate to `work_orders[]` for EVERY role: no money key, and no
  * figure anywhere in its text (part descriptions, labor notes, the log).

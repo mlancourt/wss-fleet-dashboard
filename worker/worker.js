@@ -672,10 +672,11 @@ async function quoteStamps(env) {
 /**
  * T-01 — a service token's copy of a pending event: every string in `payload`
  * and `result` through the engine's commission rule (worker/commission.js, the
- * port of wss_service.strip_commission), every commission-named key dropped. So
- * "my comm on this is $225" in a lead note reads "my comm on this is [comm]" to
- * a tech BEFORE the engine applies it, exactly as commission_sweep ships it
- * after. Typed prices, a quote's figures and a lead / parts `value` ride as
+ * port of wss_service.strip_commission — a sentence that says commission does
+ * not ship, E-05), every commission-named key dropped, a free-text key that says
+ * commission swept (E-13). So "Call Tue. My comm on this is $225." in a lead
+ * note reads "Call Tue. [comm]" to a tech BEFORE the engine applies it, exactly
+ * as commission_sweep ships it after. Typed prices, a quote's figures and a lead / parts `value` ride as
  * everyone sees them (Matt 2026-11-09, confirmed for the Worker 2026-11-30:
  * service sees every figure except commissions).
  */
@@ -745,7 +746,7 @@ function stripLeadMoney(doc) {
       for (const f of fields) deletePath(lead, f);
       // NOT `log`. A price a PERSON types into a note ships as typed, to every
       // role (D111); what never ships in free text is a COMMISSION figure — the
-      // engine's commission_sweep redacts it before publish, and the pending
+      // engine's commission_sweep blanks its sentence before publish, and the pending
       // copy goes through the same rule here (stripPendingCommission).
       // tools/money-gate.mjs holds us to that.
     }

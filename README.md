@@ -83,7 +83,7 @@ whenever you re-run — that's expected.
 npm test
 ```
 
-Twenty-one suites, ~726 checks (`npm test` prints each). `selftest-render.mjs` boots the **real** `app.js` in
+Twenty-one suites, ~728 checks (`npm test` prints each). `selftest-render.mjs` boots the **real** `app.js` in
 a stub DOM and renders every route against all three mock variants as all three
 roles, failing on a thrown view, a leaked `undefined`, or a date-only string
 that got `Date`-parsed. `selftest-service.mjs` pins the schema-3 rules: stage
@@ -128,8 +128,10 @@ commission-named key `leads_summary.money_fields` declares),
 `scoreboard.money`. Lead `value`, quote totals, parts `value`,
 `parts_summary.stats.money` and `insights` reach service as published, and so
 do **ticket** logs. A pending event's strings go through the engine's own
-commission rule (`worker/commission.js`, the port of `strip_commission`), so a
-"my comm on this is $225" note reads `[comm]` to a tech before the engine runs.
+commission rule (`worker/commission.js`, the port of `strip_commission`): a
+sentence that says commission does not ship, so "Call Tue. My comm on this is
+$225." reads "Call Tue. [comm]" to a tech before the engine runs (E-05,
+Matt 2026-11-30 — the whole sentence goes; no figure is parsed).
 
 **Lead logs are not stripped, and must not be.** v2.4 did strip them, because
 the engine was writing `value → $X` into that free text and shipping the
@@ -142,8 +144,9 @@ engine**; do not re-add a strip or a redaction here.
 
 **D111 (2026-10-19) narrowed this.** Matt: a price a *person* types into a
 note is fine and ships as typed, to every role. What never ships in free text
-is a **commission** figure — the engine's `commission_sweep()` redacts one and
-warns (never blocks a publish). The engine's own lines still read `value set`.
+is **commission** — since 2026-11-30 (E-05) the engine's `commission_sweep()`
+replaces every sentence that says commission with `[comm]`, whole, and warns
+(never blocks a publish) when a commission figure was in it. The engine's own lines still read `value set`.
 
 What the gate does **not** promise: that no dollar sign appears anywhere under
 `leads[]`. `machine` and `close_note` are free text a person types, and they
