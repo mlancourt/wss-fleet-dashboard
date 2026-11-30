@@ -107,6 +107,22 @@ check('first line of multi-line parts text; options fall back to ours', () => {
   assert.equal(partsOptions(null).stages.length, 6);
 });
 
+check('T-06: an arrow only when the two figures READ differently — equal on screen is flat', () => {
+  // 31 vs 30 orders in 30 days both read "1.0/day"; $905.10 vs $904.60 both read "$905".
+  const stats = { windows: { '30d': { days: 30, opened: 31, per_day: 31 / 30, complete: 2, lost: 0, dead: 0,
+    prev: { days: 30, opened: 30, per_day: 1, complete: 2, lost: 0, dead: 0 } } },
+  money: { '30d': { quoted: 4, avg_value: 905.1, won_value: 1000, prev: { quoted: 4, avg_value: 904.6, won_value: 900 } } } };
+  const fmt = (n) => `$${Math.round(n)}`;
+  const t = Object.fromEntries(partsScoreTiles({ stats }, '30d', fmt).tiles.map((x) => [x.key, x]));
+  assert.equal(t.per_day.shown, t.per_day.prevShown, 'the fixture: both read the same');
+  assert.equal(t.per_day.dir, 'flat', 'no arrow between "1.0/day" and "1.0/day"');
+  assert.equal(t.per_day.tone, 'flat');
+  assert.equal(t.avg.dir, 'flat', 'no arrow between "$905" and "$905"');
+  assert.equal(t.opened.dir, 'up', '31 vs 30 still reads up — the numbers differ on screen');
+  assert.equal(t.won.dir, 'up');
+  assert.equal(t.complete.dir, 'flat', 'equal figures stay flat');
+});
+
 console.log(`${passed} checks passed.`);
 
 // ---------------------------------------------------------------- D105: the Parts scoreboard (was the D103 strip)

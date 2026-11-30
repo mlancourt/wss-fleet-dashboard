@@ -5,7 +5,7 @@
  *
  * Bump CACHE when any shell file changes; activate purges every other version.
  */
-const CACHE = 'wss-fleet-shell-v94';
+const CACHE = 'wss-fleet-shell-v95';
 
 // Relative paths: this must work at the domain root AND under /<repo>/.
 const SHELL = [
@@ -42,12 +42,16 @@ const SHELL = [
   'icons/icon-512.png',
 ];
 
+// T-16: a precache that fails (one bar of LTE, a file missing from the deploy)
+// FAILS the install — this worker is discarded and the old one keeps serving its
+// complete cache. Activating on a partial precache would purge the last good
+// shell. A file missing from the repo is caught by `npm test`
+// (selftest-render: every SHELL entry exists), never by the phones.
 self.addEventListener('install', (ev) => {
   ev.waitUntil(
     caches.open(CACHE)
       .then((c) => c.addAll(SHELL))
       .then(() => self.skipWaiting())
-      .catch(() => self.skipWaiting()) // a missing shell file must not wedge install
   );
 });
 

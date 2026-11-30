@@ -295,6 +295,17 @@ check('delta gives a direction, and nothing at all without a baseline', () => {
   assert.equal(delta(delta(2, 1).avg, 1).dir, 'flat');
 });
 
+check('T-06: delta is flat when the two figures display the same — "$905 up $905" never draws', () => {
+  const money = (n) => `$${Math.round(n).toLocaleString('en-US')}`;
+  assert.equal(delta(905.1, 904.6).dir, 'up', 'raw numbers differ');
+  assert.equal(delta(905.1, 904.6, money).dir, 'flat', 'but they read the same');
+  assert.equal(delta(905.1, 904.6, money).avg, 904.6, 'the average still rides along');
+  const plain = (n) => String(Math.round(n * 10) / 10);
+  assert.equal(delta(3, 2.97, plain).dir, 'flat', '3 wins vs a 2.97 average both read 3');
+  assert.equal(delta(4, 2.97, plain).dir, 'up');
+  assert.equal(delta(null, 3, plain).dir, 'none', 'no figure, no arrow');
+});
+
 check('a null rate reads "not enough data" — never a dash, never a zero', () => {
   assert.equal(pctOr(null), NO_DATA);
   assert.equal(pctOr(undefined), NO_DATA);

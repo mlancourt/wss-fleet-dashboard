@@ -607,7 +607,7 @@ export function deliveryHtml(draft, catalog) {
   if (!hasRentalLine(draft)) return '';
   const zones = ((catalog && catalog.delivery && catalog.delivery.zones) || []);
   const opts = [`<option value=""${!draft.zone ? ' selected' : ''}>— pick a zone —</option>`,
-    ...zones.map((z) => `<option value="${attr(z.zone)}"${draft.zone === z.zone ? ' selected' : ''}>${esc(z.zone)}${z.minutes ? ` · up to ${z.minutes} min from Ixonia` : ''} — ${esc(fmtUsd(z.delivery))} each way</option>`)].join('');
+    ...zones.map((z) => `<option value="${attr(z.zone)}"${draft.zone === z.zone ? ' selected' : ''}>${esc(z.zone)}${z.minutes ? ` · up to ${esc(z.minutes)} min from Ixonia` : ''} — ${esc(fmtUsd(z.delivery))} each way</option>`)].join('');
   const short = isShortTerm(draft);
   const self = draft.selfPickup;
   return `

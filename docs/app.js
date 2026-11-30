@@ -21,7 +21,7 @@ import {
   fmtInstantCentral, hoursSince, fmtMoney, isDateStr, fmtDateDow, fmtMD, addDays,
 } from './dates.js';
 import { holdsOf, holdStatus, currentHold, futureHolds, findOverlaps, validateWindow, groupByDate } from './holds.js';
-import { loadData, postEvent as apiPostEvent, deleteEvent, uploadDoc, mockVariant, resolveApiBase, loadCatalog, loadMachine, loadCustomers, loadCustomer } from './api.js';
+import { loadData, postEvent as apiPostEvent, deleteEvent, uploadDoc, mockVariant, resolveApiBase, loadCatalog, loadMachine, loadCustomers, loadCustomer, timeoutSignal, TIMEOUT_MS } from './api.js';
 import { searchCustomers, pushRecent, docStatus, docTitle, salesCaption, onTracker, fmtCents, RECENT_KEY, RECHECK_MS as CUST_RECHECK_MS, searchUnits, recentKind, ticketCustomerLink } from './customers.js';   // D115 · D128
 
 /* ---- D87: the board settles by itself ---------------------------------------
@@ -63,7 +63,7 @@ function scheduleSettle(ms = 15000) {
     if (!unsettled()) return;                                      // nothing left to settle
     if (settleTries++ >= 6) return;                                // the engine is down or slow — stop polling
     if (ui.form || state.loading || document.visibilityState === 'hidden') { scheduleSettle(5000); return; }
-    await refresh();
+    await refresh({ background: true });
     if (unsettled()) scheduleSettle(10000);                        // engine still chewing — look again
   }, ms);
   if (settleTimer && typeof settleTimer.unref === 'function') settleTimer.unref(); // Node (the test seam): never hold the process open
@@ -84,8 +84,10 @@ async function postEvent(...args) {
  * what the engine had already written. A tap settles (D87), a return to the
  * foreground re-reads, but a board that just sits there ages in silence. So:
  * a stage tap on a snapshot older than FRESH_MS re-reads first, then opens.
- * A failed read keeps the copy we have (refresh() leaves state.snapshot) and
- * the sheet still opens — the engine refuses a bad gate either way.
+ * A failed read keeps the copy we have (T-08: refresh() leaves state.snapshot
+ * and only notes the failure in state.refreshFailed — the board keeps drawing
+ * under a "Couldn't refresh" line) and the sheet still opens — the engine
+ * refuses a bad gate either way. Only a dead token swaps the board for the gate.
  */
 const FRESH_MS = 60 * 1000;
 let loadPromise = null;   // the read in flight, so a stage tap during a settle/visibility refresh waits for it instead of opening stale (fresh-eyes 10/26)
@@ -97,7 +99,7 @@ async function openStageSheet(form) {
   ui.form = form; ui.msg = null; render();
 }
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && !ui.form && !state.loading) refresh().catch(() => {});
+  if (document.visibilityState === 'visible' && !ui.form && !state.loading) refresh({ background: true }).catch(() => {});
 });
 import {
   composerView, newDraft, addMachine, addText, removeLine, toggleOption, groupsFor, draftPayload, draftProblem,
@@ -111,7 +113,7 @@ import { utilizationFrom, statusBoard, recurringRevenue } from './metrics.js';
 import {
   KINDS, RIGS, DRIVERS, STAGE_LABEL, MOVE_LABEL, SOURCE_GLYPH,
   stageOptions, columnize, pipeline, sortTickets, completedTickets, closedWindowDays, isDormant, dormantTickets, dormantCloseDays, closesInDays, missingMoves, openCount, dispatchFor, dispatchById,
-  boardWorkOrders, woStage,
+  boardWorkOrders,
   sections as dispatchSections, rigClash, driverChoices, defaultDriver, canCancel, unbookedPickups, fleetSerialIn,
 } from './service.js';
 import { logRows, pendingNotes } from './notes.js';
@@ -124,7 +126,7 @@ import {
   MAX_LINES, HOURS_MAX, HOURS_STEP,
   workOrdersOf, woById, laborOf, requestedTone, lineTone, listFinal, trackingUrl,
   fmtHours, woChipText, defaultPurpose, manufacturerFor, vendorFor, partActions,
-  closeShown, closeEnabled, closeBlocker, readyOffered, cancelShown, pendingOpens, pendingOpenFor, pendingForWo,
+  closeShown, closeBlocker, readyOffered, cancelShown, pendingOpens, pendingOpenFor, pendingForWo,
   pendingBySerial as woPendingBySerial, byTs, describeWoEvent, stripCounts as woStripCounts,
   openWorkOrders, isStockLine, sourceOf, pendingLineLabel,
   unitHistory, historyCaption, HISTORY_FIRST, woSite, telTarget, laborWho, laborKindOf, LABOR_KIND_LABEL, travelHours,
@@ -148,7 +150,7 @@ import {
 } from './rentals.js';
 import {
   projector, boxToViewBox, viewBoxStr, clampViewBox, zoomAt,
-  collect, stack, stackKind, groupOff, geoMeta, hasGeo, precisionNote, pinTip,
+  collect, stack, stackKind, groupOff, geoMeta, precisionNote, pinTip,
   navUrl, routeUrl, MAX_STOPS, KINDS as MAP_KINDS, KIND_LABEL as MAP_KIND_LABEL,
   EDGE_LABEL_ALLOWANCE,
   STAGE_OPTIONS as MAP_STAGE_OPTIONS, stageLabel as mapStageLabel, normalizeStages, stagesToStore,
@@ -162,9 +164,9 @@ import {
   NO_DATA, LEAD_PRIORITIES,
   STAGE_LABEL as LEAD_STAGE_LABEL, STATUS_LABEL as LEAD_STATUS_LABEL,
   SOURCE_LABEL, INTEREST_LABEL, REASON_LABEL,
-  optionsFrom, hasMoney, amount, boardColumns, closedLeads, chipCounts, leadById,
+  optionsFrom, amount, boardColumns, closedLeads, chipCounts, leadById,
   canEditLead, canCloseLead, stageOptions as leadStageOptions, stageNeeds,
-  delta, pctOr, statOr, leadForHold, isDemoHold, isStale,
+  delta, pctOr, statOr, leadForHold, isDemoHold,
 } from './leads.js';
 import { activityGroups, pendingActivityRows, activityRoute, activityTime, actorHue, actorLabel } from './activity.js';
 import {
@@ -175,7 +177,7 @@ import {
   partsScoreTiles, P_STAT_LABEL, P_STAT_WINDOWS,
 } from './parts.js';
 import {
-  K_DEFAULT_MFR, K_MAX_LINES, stockHref, newStockHref, kParts, isOpenK, kById, stockMoney, isPreLedger,
+  K_DEFAULT_MFR, K_MAX_LINES, stockHref, newStockHref, kParts, kById, stockMoney, isPreLedger,
   stockFoldCounts, stockFoldText, newestOpenKFor, shelfValue, kTrackerCounts, kTrackerRows, kOrderedOn, kTrackingLine, kVendors,
   kPartActions, kCancelShown, kCanAdd, kStatusText, pendingStockOpens, pendingForStock, landedK, describeStockEvent,
   stockLines, stockFormProblem, fmtUnitCost,
@@ -184,12 +186,13 @@ import {
 /* ============================================================ 1. config ==== */
 
 // The Worker origin (API_BASE) lives in docs/api.js.
-const BUILD = '2026-11-30-review1';   // shown on gate screens so a phone report pins the build
+const BUILD = '2026-11-30-review2';   // shown on gate screens so a phone report pins the build
 // The header badge shows the BUILD's short tag (`d67d`), so a phone screenshot
 // pins the build without the gate screen. Audit 2026-09-25: it was a hand-typed
 // 'v2.1' that nobody bumped since D46.
 { const bv = typeof document !== 'undefined' && typeof document.getElementById === 'function' && document.getElementById('brand-ver');
   if (bv) { bv.textContent = BUILD.replace(/^\d{4}-\d{2}-\d{2}-/, ''); bv.hidden = false; } }
+globalThis.__wssBuild = BUILD;   // T-11: index.html's last-ditch error line names the build too
 const TOKEN_KEY = 'wss_fleet_token';
 const STALE_HOURS = 36;
 
@@ -230,6 +233,7 @@ const state = {
   snapshot: null,
   pending: [],       // unapplied events from the Worker
   error: null,
+  refreshFailed: null,   // T-08: a re-read failed while a board was already in hand — keep drawing it, say so
   source: null,      // 'mock:full' | 'mock:empty' | 'mock:legacy' | 'api'
   loading: false,
   loadedAt: 0,       // D119: Date.now() of the last successful read
@@ -390,7 +394,8 @@ function kanColumn({ key, id, cls, label, count, cards, empty }) {
   const deck = folded && under > 0
     ? html`<div class="kan-deck" data-kan-fold="${key}" aria-hidden="true">${raw('<i></i>'.repeat(Math.min(under, KAN_DECK_MAX)))}<span class="kan-more">+${under}</span></div>`
     : '';
-  return html`<section class="kan-col${cls ? raw(' ' + cls) : ''}${folded ? ' folded' : ''}" id="${raw(id)}">
+  // T-19: `id` carries a snapshot stage (service.js adds a column for any stage it sees) — escaped like every snapshot string.
+  return html`<section class="kan-col${cls ? ' ' + cls : ''}${folded ? ' folded' : ''}" id="${id}">
     <button type="button" class="kan-head" data-kan-fold="${key}" aria-expanded="${folded ? 'false' : 'true'}" title="${folded ? 'Show every card' : 'Fold the column to a deck'}"><span>${label}</span><span class="c">${count}</span></button>
     <div class="kan-body">${cards.length ? raw(cards.join('')) : raw(`<div class="kan-empty">${empty || 'nothing here'}</div>`)}</div>${raw(deck)}
   </section>`;
@@ -454,7 +459,6 @@ const custCards = new Map();   // id → { state, data, error }
 // File object never lands in something we might one day serialise.
 let pendingPick = null;
 
-const openSheet = (kind, id = null) => { ui.form = { kind, id }; ui.msg = null; render(); };
 const closeSheet = () => { ui.form = null; render(); };
 const sheetOpen = (kind, id = null) => !!ui.form && ui.form.kind === kind && ui.form.id === id;
 
@@ -4193,7 +4197,7 @@ async function loadMap() {
   if (mapSvgState === 'loading' || mapSvgState === 'ready') return;
   mapSvgState = 'loading';
   try {
-    const res = await fetch('wi-map.svg', { cache: 'force-cache' });
+    const res = await fetch('wi-map.svg', { cache: 'force-cache', signal: timeoutSignal(TIMEOUT_MS) });   // T-07
     if (!res.ok) throw new Error(`map ${res.status}`);
     const text = await res.text();
     const root = /<svg\b[^>]*>/i.exec(text);
@@ -4865,8 +4869,8 @@ function viewCustomer(id) {
     <h2>Reach them</h2>
     <div class="card"><dl class="kv">
       ${raw(kvRow('Contact', c.contact || ''))}
-      ${raw(kvRow('Phone', c.phone ? raw(tel ? html`<a href="${tel}">${c.phone}</a>` : html`${c.phone}`) : ''))}
-      ${raw(kvRow('Email', c.email ? raw(html`<a href="mailto:${c.email}">${c.email}</a>`) : ''))}
+      ${raw(kvRow('Phone', c.phone ? raw(tel ? html`<a href="tel:${raw(encodeURIComponent(tel))}">${c.phone}</a>` : html`${c.phone}`) : ''))}
+      ${raw(kvRow('Email', c.email ? raw(html`<a href="mailto:${raw(encodeURIComponent(c.email))}">${c.email}</a>`) : ''))}
       ${raw(kvRow('Where', where))}
     </dl></div>
     <h2>Sales</h2>
@@ -4917,12 +4921,14 @@ function viewHolds() {
  * The Leads tab. Top to bottom: scoreboard · insights · + New lead · chips ·
  * the five-column board · the closed strip.
  *
- * ONE RULE ABOVE THE REST: money here is ABSENT, not zero. The Worker deletes
- * `value`, `potential_commission`, `leads_summary.commission_rates` and
- * `scoreboard.money` before the response leaves the edge for a `service` token
- * (spec §6). So every money render below is guarded by hasMoney()/amount(), and
- * a guard that fails draws NOTHING — no "—", no "$0", no greyed placeholder.
- * A placeholder would tell Josh exactly where the number he can't see lives.
+ * ONE RULE ABOVE THE REST: money here is ABSENT, not zero. Service sees every
+ * figure but commissions (Matt 2026-11-30): the Worker deletes
+ * `potential_commission`, `leads_summary.commission_rates`, `money_fields` and
+ * `scoreboard.money` (every commission figure lives there) for a `service`
+ * token, and the page draws what arrives. So every money render below is
+ * guarded by amount(), and a guard that fails draws NOTHING — no "—",
+ * no "$0", no greyed placeholder. A placeholder would tell Josh exactly where
+ * the number he can't see lives.
  */
 
 const leadOpts = () => optionsFrom(leadsSummary());
@@ -4934,9 +4940,7 @@ const leadOpts = () => optionsFrom(leadsSummary());
  * one we would follow ourselves. Anything else renders as no link at all.
  */
 const httpUrl = (v) => (typeof v === 'string' && /^https?:\/\//i.test(v.trim()) ? v.trim() : null);
-const moneyVisible = () => hasMoney(state.snapshot);
 const scoreOpen = () => (ui.showScore == null ? role() === 'sales' : ui.showScore);
-const seesInsights = () => role() === 'owner' || role() === 'sales';
 
 function viewLeads() {
   if (!hasLeads()) {
@@ -4954,7 +4958,7 @@ function viewLeads() {
 
   const head = html`<h1>Leads</h1>${raw(msgBlock())}
     ${raw(scoreCard())}
-    ${seesInsights() ? raw(insightsCard()) : ''}
+    ${raw(insightsCard())}
     <div class="actions"><button class="btn" type="button" data-sheet="new-lead">+ New lead</button></div>
     ${sheetOpen('new-lead') ? raw(newLeadForm()) : ''}
     ${opens.length ? raw(html`<div class="note"><strong>⏳ ${opens.length} new lead${opens.length > 1 ? 's' : ''} pending</strong>
@@ -5115,7 +5119,7 @@ const ARROW = { up: '↑', down: '↓', flat: '—' };
 function sbThisMonth(sb, money, base) {
   const tm = sb.this_month || {};
   const stat = (label, value, shown, avg, fmt) => {
-    const d = delta(value, avg);
+    const d = delta(value, avg, fmt);   // T-06: flat when the two read the same
     return html`<div class="sb-stat">
       <b>${shown == null ? NO_DATA : shown}</b>
       <span>${label}</span>
@@ -5349,15 +5353,14 @@ function quotePdfHref(q) {
   return `${c.apiBase}/q/${t}.pdf${c.token ? `?t=${encodeURIComponent(c.token)}` : ''}`;
 }
 
-/** Quotes: every quote sent on the lead, newest first; "sending…" rows on top. Money omitted for service. */
+/** Quotes: every quote sent on the lead, newest first; "sending…" rows on top. Every role sees the totals (Matt 2026-11-30). */
 function quotesSection(l) {
   const sending = pendingQuoteSends(l.lead).slice().reverse();
   const qs = (Array.isArray(l.quotes) ? l.quotes : []).filter((q) => q && q.number).slice().reverse();
   if (!sending.length && !qs.length) return '';
-  const showMoney = role() !== 'service';
   const row = (q) => {
     const href = quotePdfHref(q);
-    const total = showMoney && typeof q.total === 'number' ? fmtMoney(q.total) : '';
+    const total = typeof q.total === 'number' ? fmtMoney(q.total) : '';
     const st = quoteStateLong(q);
     const tone = isTracked(q) ? QUOTE_TONE[quoteState(q).tone] : '';
     return html`<div class="qrow">
@@ -5368,7 +5371,7 @@ function quotesSection(l) {
   };
   const sendingRow = (e) => {
     const r = e.result;
-    const total = showMoney && typeof r.total === 'number' ? fmtMoney(r.total) : '';
+    const total = typeof r.total === 'number' ? fmtMoney(r.total) : '';
     return html`<div class="qrow"><div class="qrow-t"><strong>${r.number}</strong>${total ? ` · ${total}` : ''} · sent by ${e.actor || 'someone'} · <span class="qs-quiet">sending…</span></div>
       <div class="qrow-s">to ${r.to || ''} — the email went; it lands on the lead at the next run</div></div>`;
   };
@@ -5906,14 +5909,12 @@ function closeLeadForm(l, o) {
  * insights: "it doesn't have to be too complex" (Matt). The P-number is the
  * vendor PO, so it leads every card in the same red mono as W and S.
  *
- * MONEY: `value` arrives only for owner/sales and only once the engine ships it
- * (until then it is null for everyone). A null draws nothing — never "$0" — and
- * a service token is never drawn a figure even if one slipped through.
+ * MONEY: `value` reaches every role (Matt 2026-11-30: service sees every figure
+ * but commissions) once the engine ships it — until then it is null for
+ * everyone. A null draws nothing — never "$0".
  */
 
 const partsOpts = () => partsOptions(partsSummary());
-const seesPartsMoney = () => role() === 'owner' || role() === 'sales';
-const partsMoney = (o) => (seesPartsMoney() ? partsValue(o) : null);
 const ageDays = (n) => (typeof n === 'number' && isFinite(n) ? `${Math.round(n * 10) / 10}d` : '');
 const TERMS_LABEL = { CASH: 'CASH', ACCOUNT: 'ACCOUNT' };
 const SHIP_LABEL = { CUSTOMER: 'Ship to customer', SHOP: 'To the shop' };
@@ -5979,7 +5980,7 @@ function viewParts() {
  * won · lost — each against the same-length period before it, the leads scoreboard's
  * arrow-and-figure grammar (direction + the prior number, never a percentage; on a
  * two-order week a percentage is noise in a suit). Money tiles exist only when the
- * engine shipped `money` (the Worker strips it for service — no hole, no hint).
+ * engine shipped `money` — every role's since 2026-11-30 (no hole, no hint when absent).
  * A pre-D103 snapshot has no stats → no card.
  */
 function partsScoreboard() {
@@ -6004,7 +6005,7 @@ function partsScoreboard() {
  */
 function partsCard(o) {
   const pend = pendingForParts(o.order);
-  const v = partsMoney(o);
+  const v = partsValue(o);
   const age = ageDays(o.age_in_stage_days);
   return html`
     <div class="kan-card parts-card${o.stale ? ` stale-${o.stale}` : ''}">
@@ -6366,7 +6367,7 @@ function viewPartsOrder(id) {
   }
   const pend = pendingForParts(o.order);
   const u = o.serial ? unitBySerial(o.serial) : null;
-  const v = partsMoney(o);
+  const v = partsValue(o);
   const q = o.quote && typeof o.quote === 'object' ? o.quote : null;
   const reach = [
     o.phone ? html`<a href="tel:${raw(encodeURIComponent(String(o.phone).replace(/[^\d+]/g, '')))}">${o.phone}</a>` : '',
@@ -6522,7 +6523,7 @@ function describeParts(e) {
   const bits = [];
   if (p.stage) bits.push(`stage → ${P_STAGE_LABEL[p.stage] || p.stage}`);
   if (p.quote) bits.push(`quote ${p.quote}`);
-  if (p.value != null && seesPartsMoney()) bits.push(`value ${fmtMoney(p.value)}`);
+  if (p.value != null) bits.push(`value ${fmtMoney(p.value)}`);
   if (p.vendor) bits.push(`vendor ${VENDOR_LABEL[p.vendor] || p.vendor}`);
   if (p.vendor_ref) bits.push(`vendor ref ${p.vendor_ref}`);
   if (p.tracking) bits.push(`${p.ship_from === 'SHOP' ? 'box from the shop' : p.ship_from === 'VENDOR' ? 'vendor box' : 'tracking'} ${p.tracking}`);
@@ -6727,7 +6728,8 @@ function renderHeader() {
   }
 
   const gen = (state.snapshot.meta && state.snapshot.meta.generated_at) || '';
-  const stale = gen && hoursSince(gen) > STALE_HOURS;
+  // T-18: an unparseable (or missing) stamp is not "fresh" — hoursSince() reads it as 0, so check first.
+  const stale = Number.isNaN(Date.parse(gen)) || hoursSince(gen) > STALE_HOURS;
   asof.textContent = `${stale ? '⚠️ ' : ''}data as of ${fmtInstantCentral(gen)}` +
     (state.source && state.source.startsWith('mock') ? ` · ${state.source}` : '');
   asof.classList.toggle('stale', !!stale);
@@ -6784,12 +6786,48 @@ function renderTabs(route) {
  * null until the first real render, so boot always starts at the top. */
 let lastRenderedHash = null;
 
+/* T-11: one view that throws must not leave the static "Loading…" up for
+ * every user with no word of why. The view says what broke and which build,
+ * with a Reload; the header and the tabs still draw. */
+function crashView(err) {
+  const msg = (err && err.message) || String(err || 'unknown error');
+  return html`<h1>Something broke</h1>
+    <div class="card crash"><p>Can't draw this view — ${msg} · build ${BUILD}</p>
+    <div class="actions"><button class="btn" type="button" data-reload="1">Reload</button></div></div>`;
+}
+
+/* T-08: the line over a board we could not re-read. */
+function refreshNotice() {
+  if (!state.refreshFailed) return '';
+  const gen = state.snapshot && state.snapshot.meta && state.snapshot.meta.generated_at;
+  return html`<div class="alert refresh-fail">⚠️ Couldn't refresh — showing the board as of ${gen ? fmtInstantCentral(gen) : 'the last read'}. <button class="btn sm ghost" type="button" id="retry">Retry</button></div>`;
+}
+
+/* T-12: a background re-read (visibility, settle) must not rewrite the view
+ * under Kevin's thumb while he types in the composer or the lookup — those are
+ * routes, not sheets, so ui.form does not guard them. The data lands, the
+ * header updates, and the view redraws once focus leaves the field. */
+let renderDeferred = false;
+function typingInPlace() {
+  const h = window.location.hash || '';
+  if (!/^#\/lead\/.+\/quote(?:$|[/?])/.test(h) && !/^#\/customers(?:$|[/?])/.test(h)) return false;
+  const a = typeof document !== 'undefined' ? document.activeElement : null;
+  if (!a || !/^(INPUT|TEXTAREA|SELECT)$/.test(String(a.tagName || '').toUpperCase())) return false;
+  const v = $('#view');
+  return !v || typeof v.contains !== 'function' || v.contains(a);
+}
+document.addEventListener('focusout', () => {
+  if (!renderDeferred) return;
+  setTimeout(() => { if (renderDeferred && !typingInPlace()) render(); }, 0);
+});
+
 function render() {
+  renderDeferred = false;
   const view = $('#view');
   const hash = window.location.hash || '#/';
-  renderTabs(hash);
+  try { renderTabs(hash); } catch (err) { console.error('[wss-fleet] tabs:', err); }   // T-11: a bad row costs a badge, not the page
 
-  if (state.error) { view.innerHTML = viewGate(state.error.code); renderHeader(); return; }
+  if (state.error) { view.innerHTML = viewGate(state.error.code); renderHeader(); globalThis.__wssRendered = true; return; }
   if (!state.snapshot) { view.innerHTML = '<div class="loading">Loading…</div>'; renderHeader(); return; }
 
   const parts = hash.replace(/^#\/?/, '').replace(/\?.*$/, '').split('/');   // D128: #/customers?q=…
@@ -6800,6 +6838,31 @@ function render() {
   // point at it, so send them to the tab that took its slot rather than a blank.
   if (section === 'billing') { window.location.replace('#/dispatch'); return; }
 
+  let out;
+  try {
+    out = viewFor(section, arg, hash);
+    if (out == null) return;   // the view redirected
+    out = rejectBlock() + out;   // A74: my rejected taps ride on top of every view until dismissed
+  } catch (err) {
+    console.error('[wss-fleet] view failed:', err);
+    out = crashView(err);
+  }
+
+  // D63: capture before the swap — a shorter view can clamp the scroll.
+  const sameView = hash === lastRenderedHash;
+  const keepY = sameView ? window.scrollY : 0;
+  const keepTop = sameView ? view.scrollTop : 0;
+
+  view.innerHTML = refreshNotice() + out;
+  globalThis.__wssRendered = true;
+  ui.msg = null;                 // the confirmation line shows once, then clears
+  try { renderHeader(); } catch (err) { console.error('[wss-fleet] header:', err); }
+  lastRenderedHash = hash;
+  try { afterRender(section, arg, view, sameView, keepTop, keepY); } catch (err) { console.error('[wss-fleet] after render:', err); }
+}
+
+/** The route table. Returns the view's markup, or null when it redirected instead. */
+function viewFor(section, arg, hash) {
   let out;
   if (section === 'rentals') out = viewRentals();
   else if (section === 'agreement') out = viewAgreement(decodeURIComponent(arg || ''));
@@ -6825,19 +6888,12 @@ function render() {
   else if (section === 'unit') out = viewUnit(decodeURIComponent(arg || ''));
   else if (section === 'wo') out = viewWorkOrder(arg || '');
   // D69: the D67 sheet route retired with the I-numbers. Old links land on the board.
-  else if (section === 'inspection') { window.location.replace('#/'); return; }
+  else if (section === 'inspection') { window.location.replace('#/'); return null; }
   else out = viewCategories();
+  return out;
+}
 
-  // D63: capture before the swap — a shorter view can clamp the scroll.
-  const sameView = hash === lastRenderedHash;
-  const keepY = sameView ? window.scrollY : 0;
-  const keepTop = sameView ? view.scrollTop : 0;
-
-  view.innerHTML = rejectBlock() + out;   // A74: my rejected taps ride on top of every view until dismissed
-  ui.msg = null;                 // the confirmation line shows once, then clears
-  renderHeader();
-  lastRenderedHash = hash;
-
+function afterRender(section, arg, view, sameView, keepTop, keepY) {
   // D52: the map asset is fetched once, lazily — nobody who never opens the map
   // pays for 145 KB. loadMap() re-renders when it lands.
   if (section === 'dispatch' && (arg === 'map' || (!arg && ui.dispatchView === 'map'))) {
@@ -6865,12 +6921,12 @@ function render() {
 
 /* =============================================================== 12. boot == */
 
-async function refresh() {
+async function refresh(opts) {
   if (loadPromise) return loadPromise;   // one read at a time; callers share it
-  loadPromise = refreshInner().finally(() => { loadPromise = null; });
+  loadPromise = refreshInner(opts).finally(() => { loadPromise = null; });
   return loadPromise;
 }
-async function refreshInner() {
+async function refreshInner({ background = false } = {}) {
   state.loading = true;
   renderHeader();
   try {
@@ -6881,13 +6937,19 @@ async function refreshInner() {
     state.pending = d.pending;
     state.source = d.source;
     state.error = null;
+    state.refreshFailed = null;
   } catch (err) {
-    state.error = err;
-    state.error.code = err.code || 'error';
+    err.code = err.code || 'error';
+    // T-08: with a board already in hand, a failed re-read (a dead spot, a
+    // timeout, a 5xx) keeps drawing it under a one-line notice. A dead link
+    // is the one failure that must take the board away — that's the gate.
+    if (state.snapshot && err.code !== 'bad-token' && err.code !== 'no-token') state.refreshFailed = err;
+    else state.error = err;
     console.warn('[wss-fleet] load failed:', err.message);
   } finally {
     state.loading = false;
-    render();
+    if (background && typingInPlace()) { renderDeferred = true; renderHeader(); }   // T-12
+    else render();
   }
 }
 
@@ -7971,6 +8033,7 @@ document.addEventListener('click', async (ev) => {
     return;
   }
   if (ev.target.id === 'retry') refresh();
+  if (ev.target.closest('[data-reload]')) window.location.reload();   // T-11
   if (ev.target.closest('#refresh')) {
     $('#refresh').classList.add('spin');
     refresh().finally(() => $('#refresh').classList.remove('spin'));
@@ -8629,6 +8692,9 @@ document.addEventListener('submit', async (ev) => {
       render();
     }
   } catch (err) {
+    // T-09: a create that got NO answer may well be stored — a second tap would
+    // open a second ticket / lead / run. Say so, and re-read so its ⏳ shows if it landed.
+    if (err.code === 'network' && isCreate(action, form.dataset.verb)) { maybeSent(inline); return; }
     if (inline) {
       const msg = $('#write-msg');
       if (msg) msg.innerHTML = html`<div class="alert">⚠️ ${err.message}</div>`;
@@ -8639,6 +8705,28 @@ document.addEventListener('submit', async (ev) => {
     }
   }
 });
+
+/* T-09: the creates — the taps whose double is a second record, not a repeat of the same proposal. */
+const CREATE_ACTIONS = new Set(['ticket_open', 'lead_open', 'parts_open', 'dispatch_add']);
+const isCreate = (action, verb) => CREATE_ACTIONS.has(action) || ((action === 'stock_order' || action === 'work_order') && verb === 'OPEN');
+// Job 1's quote words (T-02), for any create.
+const MAYBE_SENT = 'No answer from the server — it may have gone through. Check ⏳ before trying again.';
+function maybeSent(inline) {
+  const at = window.location.hash;
+  const show = () => {
+    if (window.location.hash !== at) return;   // they moved on — the line belongs to the page they left
+    if (inline) {
+      const msg = $('#write-msg');
+      if (msg) msg.innerHTML = html`<div class="alert">⚠️ ${MAYBE_SENT}</div>`;
+    } else {
+      ui.msg = { tone: 'bad', text: MAYBE_SENT };
+      render();
+    }
+  };
+  ui.form = null;   // the sheet closes: the re-read below shows the ⏳ row if the Worker has it
+  show();
+  return refresh().then(show, show);
+}
 
 // D67: a sheet with unsaved changes saves on the way out — a new route, the
 // app going to the background, the tab closing. Best effort; the save line

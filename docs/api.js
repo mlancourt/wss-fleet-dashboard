@@ -57,35 +57,80 @@ function fail(code, message) {
 
 const defaultFetch = (...args) => globalThis.fetch(...args);
 
+/* ---- T-07: every fetch gives up ------------------------------------------
+ * One bar of LTE in a warehouse is the design case, and a fetch with no
+ * deadline can hang for minutes: ↻ spins, a stage tap waits on the read, the
+ * composer sits on "Loading…". Every call here aborts after TIMEOUT_MS (the
+ * document upload after UPLOAD_TIMEOUT_MS — a 10 MB PDF on a slow uplink needs
+ * the time) and lands in the caller's ordinary error path. `timeoutMs` on the
+ * ctx overrides both — the test seam. */
+export const TIMEOUT_MS = 15000;
+export const UPLOAD_TIMEOUT_MS = 120000;
+
+export function timeoutSignal(ms) {
+  if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') return AbortSignal.timeout(ms);
+  if (typeof AbortController === 'undefined') return undefined;
+  const c = new AbortController();
+  const t = setTimeout(() => c.abort(), ms);
+  if (t && typeof t.unref === 'function') t.unref();
+  return c.signal;
+}
+const isAbort = (err) => !!err && (err.name === 'TimeoutError' || err.name === 'AbortError');
+const timeoutText = (ms) => `No answer in ${Math.round(ms / 1000)} s — check your signal and try again.`;
+
+/** fetch with a deadline. A timeout throws code 'timeout' with words a person can act on. */
+async function timedFetch(fetch, url, init, ms) {
+  try {
+    return await fetch(url, { ...init, signal: timeoutSignal(ms) });
+  } catch (err) {
+    if (isAbort(err)) throw fail('timeout', timeoutText(ms));
+    throw err;
+  }
+}
+/** res.json() under the same deadline — the body can stall after the headers. */
+async function timedJson(res, ms) {
+  try { return await res.json(); } catch (err) {
+    if (isAbort(err)) throw fail('timeout', timeoutText(ms));
+    throw err;
+  }
+}
+
+/* T-15: Safari with "Block All Cookies" throws on the bare property access
+ * `globalThis.localStorage`, so it can never sit in a default parameter. The
+ * caches below work without storage — they just fetch. */
+function defaultStorage() {
+  try { return globalThis.localStorage || null; } catch (_) { return null; }
+}
+
 /**
  * -> { me, snapshot, pending, source }
  * Throws Error with .code: 'no-token' | 'no-api' | 'bad-token' | 'error'
  */
-export async function loadData({ url, token, apiBase = API_BASE, fetch = defaultFetch }) {
+export async function loadData({ url, token, apiBase = API_BASE, fetch = defaultFetch, timeoutMs = TIMEOUT_MS }) {
   const variant = mockVariant(url, apiBase);
-  if (variant) return loadMock(url, variant, fetch);
+  if (variant) return loadMock(url, variant, fetch, timeoutMs);
 
   if (!token) throw fail('no-token');
   if (!apiBase) throw fail('no-api');
 
   // Token in the Authorization header, never the URL.
-  const res = await fetch(`${apiBase}/api/data`, {
+  const res = await timedFetch(fetch, `${apiBase}/api/data`, {
     headers: { Authorization: `Bearer ${token}` },
     cache: 'no-store',
-  });
+  }, timeoutMs);
   if (res.status === 401) throw fail('bad-token');
   if (res.status === 503) throw fail('no-snapshot');   // Worker is up, engine hasn't published yet
   if (!res.ok) throw fail('error', `API ${res.status}`);
-  const body = await res.json();
+  const body = await timedJson(res, timeoutMs);
 
   // `pending` rides along with /api/data, so the header count needs no second
   // round-trip to /api/health — same number, one less request on bad LTE.
   return { me: body.me, snapshot: body.snapshot, pending: body.pending || [], source: 'api' };
 }
 
-async function loadMock(url, variant, fetch) {
+async function loadMock(url, variant, fetch, timeoutMs = TIMEOUT_MS) {
   const params = new URL(url).searchParams;
-  const res = await fetch(`mock/mock-${variant}.json`, { cache: 'no-store' });
+  const res = await timedFetch(fetch, `mock/mock-${variant}.json`, { cache: 'no-store' }, timeoutMs);
   if (!res.ok) throw fail('error', `mock file ${res.status} — run: npm run mock`);
   const snapshot = await res.json();
 
@@ -122,15 +167,15 @@ async function loadMock(url, variant, fetch) {
  * Throws with `.status` set so the caller can tell 403 from 404: they mean very
  * different things to the person who tapped.
  */
-export async function deleteEvent({ url, token, apiBase = API_BASE, fetch = defaultFetch }, id) {
+export async function deleteEvent({ url, token, apiBase = API_BASE, fetch = defaultFetch, timeoutMs = TIMEOUT_MS }, id) {
   if (mockVariant(url, apiBase)) throw fail('mock', 'Mock mode — writes are disabled.');
   if (!token) throw fail('no-token', 'No token.');
   if (!id) throw fail('error', 'No event id.');
-  const res = await fetch(`${apiBase}/api/event/${encodeURIComponent(id)}`, {
+  const res = await timedFetch(fetch, `${apiBase}/api/event/${encodeURIComponent(id)}`, {
     method: 'DELETE',
     headers: { Authorization: `Bearer ${token}` },
-  });
-  if (res.ok) return res.json();
+  }, timeoutMs);
+  if (res.ok) return timedJson(res, timeoutMs);
   const e = fail('error', `Undo failed (${res.status})`);
   e.status = res.status;
   throw e;
@@ -159,12 +204,12 @@ const UPLOAD_MSG = {
  *    already in the store (a double tap, or a retry that actually got through
  *    the first time and lost only the response).
  */
-export async function uploadDoc({ url, token, apiBase = API_BASE, fetch = defaultFetch }, doc) {
+export async function uploadDoc({ url, token, apiBase = API_BASE, fetch = defaultFetch, timeoutMs = UPLOAD_TIMEOUT_MS }, doc) {
   if (mockVariant(url, apiBase)) throw fail('mock', 'Mock mode — documents live on the Worker.');
   if (!token) throw fail('no-token', 'No token.');
   if (!apiBase) throw fail('no-api', 'No Worker to upload to.');
 
-  const res = await fetch(`${apiBase}/api/doc`, {
+  const res = await timedFetch(fetch, `${apiBase}/api/doc`, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${token}`,
@@ -177,8 +222,8 @@ export async function uploadDoc({ url, token, apiBase = API_BASE, fetch = defaul
       'X-Doc-Kind': doc.kind,
     },
     body: doc.blob,
-  });
-  if (res.ok) return res.json();
+  }, timeoutMs);
+  if (res.ok) return timedJson(res, timeoutMs);
   const e = fail('error', UPLOAD_MSG[res.status] || `Upload failed (${res.status})`);
   e.status = res.status;
   throw e;
@@ -187,7 +232,7 @@ export async function uploadDoc({ url, token, apiBase = API_BASE, fetch = defaul
 const asciiHeader = (v) => String(v == null ? '' : v).replace(/[^\u0020-\u007E]/g, '_').replace(/["\\]/g, '_').slice(0, 120);
 
 /** POST /api/event. Returns the stored event as the Worker stamped it. */
-export async function postEvent({ url, token, apiBase = API_BASE, fetch = defaultFetch }, action, serial, payload) {
+export async function postEvent({ url, token, apiBase = API_BASE, fetch = defaultFetch, timeoutMs = TIMEOUT_MS }, action, serial, payload) {
   if (mockVariant(url, apiBase)) throw fail('mock', 'Mock mode — writes are disabled.');
   if (!token) throw fail('no-token', 'No token.');
   let res;
@@ -196,10 +241,12 @@ export async function postEvent({ url, token, apiBase = API_BASE, fetch = defaul
       method: 'POST',
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ action, serial, payload }),
+      signal: timeoutSignal(timeoutMs),
     });
   } catch (err) {
     // No answer at all — the Worker may or may not have it. Same words as before; the code says which kind.
-    throw fail('network', (err && err.message) || 'Network error');
+    // T-07: a timeout is the same kind — the request may have landed.
+    throw fail('network', isAbort(err) ? timeoutText(timeoutMs) : ((err && err.message) || 'Network error'));
   }
   if (!res.ok) {
     // D77: a 4xx carries the Worker's own reason — say it, don't just say "400".
@@ -213,7 +260,10 @@ export async function postEvent({ url, token, apiBase = API_BASE, fetch = defaul
     e.why = why;
     throw e;
   }
-  return res.json();
+  // The Worker answered 2xx, so the event is stored; a body that never arrives is still "no answer".
+  try { return await res.json(); } catch (err) {
+    throw fail('network', isAbort(err) ? timeoutText(timeoutMs) : ((err && err.message) || 'Network error'));
+  }
 }
 
 /* ---- D83: the quote composer's catalog ----------------------------------
@@ -225,10 +275,10 @@ export const CATALOG_KEY = 'wss.quote.catalog';
 export const CATALOG_TTL_MS = 24 * 3600 * 1000;
 let catalogMem = null;
 
-export async function loadCatalog({ url, token, apiBase = API_BASE, fetch = defaultFetch, storage = globalThis.localStorage, now = Date.now() }, { force = false } = {}) {
+export async function loadCatalog({ url, token, apiBase = API_BASE, fetch = defaultFetch, storage = defaultStorage(), now = Date.now(), timeoutMs = TIMEOUT_MS }, { force = false } = {}) {
   if (catalogMem && !force) return catalogMem;
   if (mockVariant(url, apiBase)) {
-    const res = await fetch('mock/mock-catalog.json', { cache: 'no-store' });
+    const res = await timedFetch(fetch, 'mock/mock-catalog.json', { cache: 'no-store' }, timeoutMs);
     if (!res.ok) throw fail('error', `mock catalog ${res.status} — run: npm run mock`);
     catalogMem = await res.json();
     return catalogMem;
@@ -240,15 +290,14 @@ export async function loadCatalog({ url, token, apiBase = API_BASE, fetch = defa
     } catch (_) { /* storage blocked or junk — fetch */ }
   }
   if (!token) throw fail('no-token', 'No token.');
-  const res = await fetch(`${apiBase}/api/catalog`, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' });
+  const res = await timedFetch(fetch, `${apiBase}/api/catalog`, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' }, timeoutMs);
   if (res.status === 403) throw fail('forbidden', 'Quotes are Kevin\'s and Matt\'s.');
   if (res.status === 503) throw fail('no-catalog', 'the catalog has not been published yet');
   if (!res.ok) throw fail('error', `catalog ${res.status}`);
-  catalogMem = await res.json();
+  catalogMem = await timedJson(res, timeoutMs);
   try { storage.setItem(CATALOG_KEY, JSON.stringify({ at: now, built: catalogMem.built, data: catalogMem })); } catch (_) { /* full or blocked */ }
   return catalogMem;
 }
-export const __resetCatalog = () => { catalogMem = null; machineMem.clear(); customersMem = null; customerMem.clear(); };
 
 /* ---- D115: customers ------------------------------------------------------
  * GET /api/customers (owner/sales/service since D128) → the index `{built, count, customers[]}`;
@@ -262,16 +311,16 @@ export const CUSTOMERS_TTL_MS = 24 * 3600 * 1000;
 let customersMem = null;
 const customerMem = new Map();
 
-async function mockCustomers(fetch) {
-  const res = await fetch('mock/mock-customers.json', { cache: 'no-store' });
+async function mockCustomers(fetch, timeoutMs = TIMEOUT_MS) {
+  const res = await timedFetch(fetch, 'mock/mock-customers.json', { cache: 'no-store' }, timeoutMs);
   if (!res.ok) throw fail('error', `mock customers ${res.status} — run: npm run mock`);
   return res.json();
 }
 
-export async function loadCustomers({ url, token, apiBase = API_BASE, fetch = defaultFetch, storage = globalThis.localStorage, now = Date.now() }, { force = false } = {}) {
+export async function loadCustomers({ url, token, apiBase = API_BASE, fetch = defaultFetch, storage = defaultStorage(), now = Date.now(), timeoutMs = TIMEOUT_MS }, { force = false } = {}) {
   if (customersMem && !force) return customersMem;
   if (mockVariant(url, apiBase)) {
-    const m = await mockCustomers(fetch);
+    const m = await mockCustomers(fetch, timeoutMs);
     customersMem = m.index;
     return customersMem;
   }
@@ -282,32 +331,32 @@ export async function loadCustomers({ url, token, apiBase = API_BASE, fetch = de
     } catch (_) { /* storage blocked or junk — fetch */ }
   }
   if (!token) throw fail('no-token', 'No token.');
-  const res = await fetch(`${apiBase}/api/customers`, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' });
+  const res = await timedFetch(fetch, `${apiBase}/api/customers`, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' }, timeoutMs);
   if (res.status === 403) throw fail('forbidden', 'Customer history isn\'t open to this link.');
   if (res.status === 503) throw fail('no-customers', 'Customers aren\'t published yet.');
   if (res.status === 404) throw fail('no-customers', 'Customers aren\'t published yet.');   // a pre-D115 Worker
   if (!res.ok) throw fail('error', `customers ${res.status}`);
-  customersMem = await res.json();
+  customersMem = await timedJson(res, timeoutMs);
   try { storage.setItem(CUSTOMERS_KEY, JSON.stringify({ at: now, built: customersMem.built, data: customersMem })); } catch (_) { /* full or blocked */ }
   return customersMem;
 }
 
-export async function loadCustomer({ url, token, apiBase = API_BASE, fetch = defaultFetch }, id, { force = false } = {}) {
+export async function loadCustomer({ url, token, apiBase = API_BASE, fetch = defaultFetch, timeoutMs = TIMEOUT_MS }, id, { force = false } = {}) {
   const key = String(id);
   if (customerMem.has(key) && !force) return customerMem.get(key);
   let c;
   if (mockVariant(url, apiBase)) {
-    const m = await mockCustomers(fetch);
+    const m = await mockCustomers(fetch, timeoutMs);
     c = (m.cards && m.cards[key]) || null;
     if (!c) throw fail('not-found', `customer ${key} is not in the mock`);
   } else {
     if (!token) throw fail('no-token', 'No token.');
-    const res = await fetch(`${apiBase}/api/customer/${encodeURIComponent(key)}`, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' });
+    const res = await timedFetch(fetch, `${apiBase}/api/customer/${encodeURIComponent(key)}`, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' }, timeoutMs);
     if (res.status === 403) throw fail('forbidden', 'Customer history isn\'t open to this link.');
     if (res.status === 404) throw fail('not-found', `Customer ${key} isn't published.`);
     if (res.status === 503) throw fail('no-customers', 'Customers aren\'t published yet.');
     if (!res.ok) throw fail('error', `customer/${key} ${res.status}`);
-    c = await res.json();
+    c = await timedJson(res, timeoutMs);
   }
   customerMem.set(key, c);
   return c;
@@ -319,21 +368,21 @@ export async function loadCustomer({ url, token, apiBase = API_BASE, fetch = def
  * card is the one that sends; cached in page memory for the session.
  */
 const machineMem = new Map();
-export async function loadMachine({ url, token, apiBase = API_BASE, fetch = defaultFetch }, key) {
+export async function loadMachine({ url, token, apiBase = API_BASE, fetch = defaultFetch, timeoutMs = TIMEOUT_MS }, key) {
   if (machineMem.has(key)) return machineMem.get(key);
   let m;
   if (mockVariant(url, apiBase)) {
-    const res = await fetch('mock/mock-catalog.json', { cache: 'no-store' });
+    const res = await timedFetch(fetch, 'mock/mock-catalog.json', { cache: 'no-store' }, timeoutMs);
     if (!res.ok) throw fail('error', `mock catalog ${res.status}`);
     const cat = await res.json();
     m = [...(cat.machines || []), ...(cat.rentals || [])].find((x) => x && x.key === key) || null;   // D100: rentals by key too
     if (!m) throw fail('error', `${key} is not in the mock catalog`);
   } else {
     if (!token) throw fail('no-token', 'No token.');
-    const res = await fetch(`${apiBase}/api/catalog/${encodeURIComponent(key)}`, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' });
+    const res = await timedFetch(fetch, `${apiBase}/api/catalog/${encodeURIComponent(key)}`, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' }, timeoutMs);
     if (res.status === 403) throw fail('forbidden', 'Quotes are Kevin\'s and Matt\'s.');
     if (!res.ok) throw fail('error', `catalog/${key} ${res.status}`);
-    m = await res.json();
+    m = await timedJson(res, timeoutMs);
   }
   machineMem.set(key, m);
   return m;

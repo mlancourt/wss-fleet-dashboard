@@ -10,7 +10,7 @@
  * Run: npm test        (no dependencies, no network)
  */
 import assert from 'node:assert/strict';
-import { loadData, postEvent, mockVariant, resolveApiBase, API_BASE } from '../docs/api.js';
+import { loadData, postEvent, mockVariant, resolveApiBase, API_BASE, loadCatalog, loadCustomers, TIMEOUT_MS, UPLOAD_TIMEOUT_MS } from '../docs/api.js';
 
 let passed = 0;
 const check = async (name, fn) => { await fn(); passed++; console.log(`  ok  ${name}`); };
@@ -142,6 +142,44 @@ await check('?api= override only honoured on localhost', async () => {
   assert.equal(resolveApiBase(PAGES, 'https://evil.example'), API_BASE);
   assert.equal(resolveApiBase(LOCAL, 'javascript:alert(1)'), API_BASE, 'non-http override ignored');
   assert.equal(resolveApiBase(LOCAL, null), API_BASE);
+});
+
+/** A Worker that never answers — but, like a real fetch, gives up when its signal aborts. */
+const hangingFetch = () => (url, init = {}) => new Promise((_, reject) => {
+  const sig = init.signal;
+  if (!sig) return;   // no deadline: this would hang forever — exactly the T-07 bug
+  const stop = () => reject(Object.assign(new Error('The operation was aborted due to timeout'), { name: 'TimeoutError' }));
+  if (sig.aborted) stop(); else sig.addEventListener('abort', stop);
+});
+// A held (ref'd) timer: AbortSignal.timeout's own timer is unref'd in Node, so without one the loop would empty and exit mid-check.
+const within = (p, ms) => {
+  let t;
+  const guard = new Promise((_, rej) => { t = setTimeout(() => rej(new Error(`still waiting after ${ms} ms — no timeout`)), ms); });
+  return Promise.race([p, guard]).finally(() => clearTimeout(t));
+};
+
+await check('T-07: every page fetch gives up — a stalled read lands in the error path, a stalled POST is "no answer"', async () => {
+  assert.equal(TIMEOUT_MS, 15000, 'the read / write deadline');
+  assert.ok(UPLOAD_TIMEOUT_MS >= 60000, 'the upload gets longer');
+  const ctx = { url: PROD, token: 'tok', apiBase: API, fetch: hangingFetch(), timeoutMs: 30 };
+  await assert.rejects(within(loadData(ctx), 2000), (e) => e.code === 'timeout' && /No answer in/.test(e.message), 'loadData times out');
+  await assert.rejects(within(postEvent(ctx, 'reserve', '1', {}), 2000), (e) => e.code === 'network', 'postEvent: a timeout is "no answer" — it may have landed');
+  await assert.rejects(within(loadCatalog(ctx, { force: true }), 2000), (e) => e.code === 'timeout', 'the catalog');
+  await assert.rejects(within(loadCustomers(ctx, { force: true }), 2000), (e) => e.code === 'timeout', 'the customer index');
+});
+
+await check('T-15: storage that throws on access (Safari "Block All Cookies") never breaks the catalog or the lookup', async () => {
+  const had = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, get() { const e = new Error('The operation is insecure.'); e.name = 'SecurityError'; throw e; } });
+  try {
+    const answer = (body) => async (url) => (url.startsWith(API) ? { ok: true, status: 200, json: async () => structuredClone(body) } : { ok: false, status: 404, json: async () => ({}) });
+    const cat = await loadCatalog({ url: PROD, token: 'tok', apiBase: API, fetch: answer({ built: 'b1', machines: [] }) });
+    assert.equal(cat.built, 'b1', 'the catalog loads without its cache');
+    const idx = await loadCustomers({ url: PROD, token: 'tok', apiBase: API, fetch: answer({ built: 'c1', count: 0, customers: [] }) });
+    assert.equal(idx.built, 'c1', 'the customer index loads without its cache');
+  } finally {
+    if (had) Object.defineProperty(globalThis, 'localStorage', had); else delete globalThis.localStorage;
+  }
 });
 
 console.log(`\n${passed} checks passed`);

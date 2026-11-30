@@ -5,12 +5,12 @@
  *
  * Two things this file exists to keep straight:
  *
- *   1. MONEY IS ABSENT, NOT ZERO. The Worker deletes `value` and
- *      `potential_commission` from every lead, `leads_summary.commission_rates`
- *      and `scoreboard.money` before the response leaves the edge for a
- *      `service` token (spec §6). So a missing money field means "you are not
- *      shown this", never "$0" — nothing here may invent a number, and nothing
- *      may render a placeholder where money would be.
+ *   1. MONEY IS ABSENT, NOT ZERO. The Worker deletes `potential_commission`
+ *      from every lead, `leads_summary.commission_rates` and `scoreboard.money`
+ *      before the response leaves the edge for a `service` token — commissions
+ *      only (Matt 2026-11-30); the lead `value` reaches every role. So a missing
+ *      money field means "you are not shown this", never "$0" — nothing here may
+ *      invent a number, and nothing may render a placeholder where money would be.
  *   2. The engine owns the truth. Ages, staleness, medians and percentages all
  *      arrive computed; we sort and lay out. The only client-side arithmetic in
  *      this file is a comparison against a baseline the engine also sent.
@@ -249,10 +249,12 @@ export function stageNeeds(lead, stage) {
  *
  * -> { dir: 'up'|'down'|'flat'|'none', avg }  ('none' = no baseline, render nothing)
  */
-export function delta(actual, avg) {
+export function delta(actual, avg, show = null) {
   const a = amount(actual);
   const b = amount(avg);
   if (a == null || b == null) return { dir: 'none', avg: b };
+  // T-06: the arrow is about what the reader SEES — "$905 ↑ $905" is a lie.
+  if (typeof show === 'function' && show(a) === show(b)) return { dir: 'flat', avg: b };
   if (a > b) return { dir: 'up', avg: b };
   if (a < b) return { dir: 'down', avg: b };
   return { dir: 'flat', avg: b };

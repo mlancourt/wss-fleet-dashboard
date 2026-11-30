@@ -16,8 +16,7 @@
 export const SEARCH_LIMIT = 25;
 export const RECENT_MAX = 5;
 export const RECENT_KEY = 'wss.customers.recent';
-export const INDEX_KEY = 'wss.customers.index';
-export const INDEX_TTL_MS = 24 * 3600 * 1000;
+// The index's cache key + TTL live in api.js (CUSTOMERS_KEY / CUSTOMERS_TTL_MS) — one copy, the live one.
 export const RECHECK_MS = 5 * 60 * 1000;   // the D109 rule: a cached index draws at once, the server is asked again after 5 min
 
 const usd2 = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 });

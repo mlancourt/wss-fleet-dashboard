@@ -924,9 +924,12 @@ async function leadsAs(role, hash = '#/leads') {
   return renderRoute(hash);
 }
 
-/** The service token's view, with the Worker's §6 strip applied to the fixture.
+/** The service token's view, with the Worker's strip applied to the fixture.
  *  The mock file is the UNstripped snapshot — the strip happens at the edge —
- *  so the test has to do to it exactly what worker.js stripLeadMoney() does. */
+ *  so the test has to do to it exactly what worker.js stripLeadMoney() does.
+ *  Since review job 1 (Matt 2026-11-30) that is commissions only: the lead
+ *  `value` stays; `potential_commission`, `commission_rates`, `money_fields`
+ *  and `scoreboard.money` (every commission figure) go. */
 async function leadsAsStrippedService(hash = '#/leads', openScore = false) {
   window.location.href = 'http://localhost:8787/?mock=full&role=service&pending=1';
   window.location.search = '?mock=full&role=service&pending=1';
@@ -935,7 +938,7 @@ async function leadsAsStrippedService(hash = '#/leads', openScore = false) {
   const snap = app.__state().snapshot;
   // `log` deliberately STAYS (v2.5): the engine no longer writes a figure into
   // a lead log row, so the gate no longer has to take the notes with it.
-  for (const l of snap.leads) { delete l.value; delete l.potential_commission; }
+  for (const l of snap.leads) delete l.potential_commission;
   delete snap.leads_summary.commission_rates;
   delete snap.leads_summary.money_fields;
   delete snap.scoreboard.money;
@@ -1002,11 +1005,12 @@ await check('every OPEN lead in the fixture is on the board exactly once', async
   }
 });
 
-await check('a service token sees no money on the leads board — and no hole either', async () => {
+await check('a service token sees the lead value but no commission on the leads board — and no hole either', async () => {
   // Scoreboard expanded, so the absence of rows 1-2 is a real absence and not
-  // just the fold hiding them.
+  // just the fold hiding them. Matt 2026-11-30: every figure but commissions.
   const out = await leadsAsStrippedService('#/leads', true);
-  assert.ok(!/class="lead-money"/.test(out), 'no money line on any card');
+  assert.ok(/class="lead-money"/.test(out), 'the value line is on the cards');
+  assert.ok(!/class="lead-comm"/.test(out), 'but never the commission half of it');
   assert.ok(!out.includes('potential commission'), 'not even the label');
   assert.ok(!out.includes('On the table'), 'row 1 is not rendered at all');
   assert.ok(!out.includes('This month'), 'row 2 is not rendered at all');
@@ -1016,7 +1020,7 @@ await check('a service token sees no money on the leads board — and no hole ei
   assert.ok(out.includes('Speed') && out.includes('Stale') && out.includes('Conversion'),
     'rows 3-5 survive');
   // A placeholder would say exactly where the missing number lives.
-  assert.ok(!/lead-money/.test(out));
+  assert.ok(!/lead-comm|potential<\/span>/.test(out), 'no commission placeholder on a card');
 });
 
 await check('sales sees both money rows and the money line on cards', async () => {
@@ -1116,13 +1120,13 @@ await check('the scoreboard is open for Kevin and folded away for Josh', async (
   assert.ok(!josh.includes('Speed') || josh.includes('▸ Scoreboard'), 'collapsed means no rows drawn');
 });
 
-await check('insights are for Kevin and Matt, and collapsed until asked for', async () => {
+await check('insights reach every role (Matt 2026-11-30), collapsed until asked for', async () => {
   const sales = await leadsAs('sales');
   assert.ok(sales.includes('Pipeline insights — last 90 days'));
   assert.ok(sales.includes('▸ Pipeline insights'), 'collapsed by default');
   assert.ok(!sales.includes('Why we lose'), 'the tables are not drawn while collapsed');
   const svc = await leadsAsStrippedService();
-  assert.ok(!svc.includes('Pipeline insights'), 'a tech does not get the insights card');
+  assert.ok(svc.includes('Pipeline insights — last 90 days'), 'a tech gets the insights card too — it carries no commission');
 });
 
 await check('a null rate renders the phrase, never a dash or a zero', async () => {
@@ -1174,7 +1178,8 @@ await check('a tech sees a lead but no stage picker, and can still add a note', 
   assert.ok(out.includes('data-sheet="lead-note"'), 'a note is still theirs to add');
   assert.ok(!out.includes('data-sheet="lead-value"'), 'the value is not');
   assert.ok(!out.includes('data-sheet="lead-close"'), 'nor is closing it');
-  assert.ok(!out.includes('$28,900') && !out.includes('Potential commission'), 'and no money anywhere');
+  // Matt 2026-11-30: the deal value is a figure Josh may see; the commission is not.
+  assert.ok(out.includes('$28,900') && !out.includes('Potential commission'), 'the value shows, the commission never');
 });
 
 await check('Kevin gets four stages, Matt gets Invoiced too', async () => {
@@ -1330,18 +1335,19 @@ await check('a service token KEEPS the lead log — the engine\'s own rows are f
   assert.ok(out.includes('class="nrow">'), 'the lead log renders for a tech again');
   assert.ok(out.includes('Kevin value set'), 'including the value-change row, figure-free');
 
-  // The gate itself is unchanged: the structured money is still gone, and now
-  // nothing in the log text puts it back.
-  assert.ok(!out.includes('class="lead-money"') && !out.includes('Potential commission'));
-  assert.ok(!/\$\s?\d/.test(out), 'no dollar figure anywhere on the page, log text included');
+  // The gate (Matt 2026-11-30: commissions only): the commission is gone, and
+  // nothing in the log text puts a figure back.
+  assert.ok(!out.includes('Potential commission'));
+  const rows = (out.match(/<div class="ntext">[^<]*<\/div>/g) || []).join('');
+  assert.ok(rows && !/\$\s?\d/.test(rows), 'no dollar figure in the log text');
 
-  // Kevin sees the same log plus the money that belongs to him.
+  // Kevin sees the same log plus the commission that belongs to him.
   window.location.href = 'http://localhost:8787/?mock=full&role=sales';
   window.location.search = '?mock=full&role=sales';
   await app.__refresh();
   const kevin = await renderRoute('#/lead/L1005');
   assert.ok(kevin.includes('Kevin value set'), 'sales sees the same money-free log row');
-  assert.ok(/\$\s?\d/.test(kevin), 'and the structured money the tech does not get');
+  assert.ok(kevin.includes('Potential commission'), 'and the commission the tech does not get');
 
   // Ticket logs were never gated and still are not.
   window.location.href = 'http://localhost:8787/?mock=full&role=service';
@@ -4358,23 +4364,19 @@ await check('D83: Quote button for sales + owner on an open lead; none for servi
   assert.ok(c5.includes('<span class="qhalf qs-quiet">sending…</span>'));
 });
 
-await check('D83: service sees the chips with no money (the Worker strips quote.total + quotes[].total and the pending figures)', async () => {
+await check('D83 + Matt 2026-11-30: service sees the chips AND the quote totals (the Worker keeps them; only commissions go)', async () => {
   window.location.href = 'http://localhost:8787/?mock=full&role=service&pending=1';
   window.location.search = '?mock=full&role=service&pending=1';
   await app.__refresh();
   const st = app.__state();
-  for (const l of st.snapshot.leads) {
-    delete l.value; delete l.potential_commission;
-    if (l.quote && typeof l.quote === 'object') delete l.quote.total;
-    for (const q of l.quotes || []) delete q.total;
-  }
-  st.pending = st.pending.map((e) => (e.action === 'quote_send'
-    ? { ...e, payload: { lead: e.payload.lead, to: e.payload.to }, result: { number: e.result.number, token: e.result.token, sent_at: e.result.sent_at, by: e.result.by, to: e.result.to, expires: e.result.expires } } : e));
+  for (const l of st.snapshot.leads) delete l.potential_commission;   // what the Worker strips for service — nothing else on a lead
+  const l6 = st.snapshot.leads.find((l) => l.lead === 'L1006');
   const out = await renderRoute('#/lead/L1006');
   assert.ok(out.includes('Q2002 · sent') && out.includes('Viewed'), 'the chip still reads');
-  assert.ok(!/\$\s?\d/.test(out.slice(out.indexOf('<h2>Quotes</h2>'), out.indexOf('<h2>Quotes</h2>') + 2000)), 'no figure in the Quotes section');
+  const quotes = out.slice(out.indexOf('<h2>Quotes</h2>'), out.indexOf('<h2>Quotes</h2>') + 3000);
+  for (const q of l6.quotes) assert.ok(quotes.includes(`<strong>${q.number}</strong> · $`), `${q.number} carries its total for a tech`);
   const l5 = await renderRoute('#/lead/L1005');
-  assert.ok(l5.includes('Q2004 · sending…') && !l5.includes('$5,455'));
+  assert.ok(/<strong>Q2004<\/strong> · \$[\d,]+ · sent by Kevin · <span class="qs-quiet">sending…/.test(l5), 'the sending row carries its total too');
   const comp = await renderRoute('#/lead/L1006/quote');
   assert.ok(comp.includes("Quotes are Kevin's and Matt's.") && !comp.includes('id="qc"'), 'no composer for service');
 });
@@ -4511,18 +4513,16 @@ await check('D88 card: P-number in the red mono, first parts line, CASH/ACCOUNT 
   assert.ok(!partsCardOf(out, 'P1003').includes('chip track'), 'no trail before ORDERED');
 });
 
-await check('D88 money: no $ when value is null, $ on owner/sales when a number, never on service (stripped or not)', async () => {
-  for (const who of ['owner', 'sales']) {
+await check('D88 money: no $ when value is null, $ for every role when a number (Matt 2026-11-30 — service included)', async () => {
+  for (const who of ['owner', 'sales', 'service']) {
     await asFull(who);
     const out = await renderRoute('#/parts');
     assert.ok(!MONEY_RE.test(partsCardOf(out, 'P1001')), `${who}: null value draws nothing`);
     assert.ok(partsCardOf(out, 'P1002').includes('chip money">$313<'), `${who}: a number draws`);
     assert.ok((await renderRoute('#/parts/P1002')).includes('$313'), `${who}: detail shows the value`);
   }
-  // The Worker strips value for service; the page must not draw it even if it slipped through.
+  // A snapshot with no value (an engine that has not shipped it) draws no hole.
   await asFull('service');
-  const raw = await renderRoute('#/parts');
-  for (const o of app.__state().snapshot.parts_orders) assert.ok(!MONEY_RE.test(partsCardOf(raw, o.order)), `service sees no $ on ${o.order} (unstripped)`);
   for (const o of app.__state().snapshot.parts_orders) delete o.value;
   delete app.__state().snapshot.parts_summary.money_fields;
   const out = await renderRoute('#/parts');
@@ -4531,6 +4531,55 @@ await check('D88 money: no $ when value is null, $ on owner/sales when a number,
   assert.ok(!det.includes('>Value<') && !/undefined|NaN/.test(det), 'no Value row, no hole');
   assert.ok(!det.includes('data-parts-stage='), 'service: no stage buttons');
   assert.ok(det.includes('data-sheet="pf-note"') && !det.includes('data-sheet="pf-quote"'), 'service: a note and nothing else');
+  await asFull('owner');
+});
+
+await check('A (Matt 2026-11-30): a service render shows quote totals, parts value (card, detail, pending) and the Insights card — and never a commission figure', async () => {
+  const { hasCommissionFigure } = await import('../worker/commission.js');
+  /** The Worker's service strip, exactly (worker.js stripLeadMoney + stripPartsMoney after job 1). */
+  const asStrippedService = async () => {
+    window.location.href = 'http://localhost:8787/?mock=full&role=service&pending=1';
+    window.location.search = '?mock=full&role=service&pending=1';
+    await app.__refresh();
+    const snap = app.__state().snapshot;
+    for (const l of snap.leads) delete l.potential_commission;
+    delete snap.leads_summary.commission_rates;
+    delete snap.leads_summary.money_fields;
+    delete snap.scoreboard.money;
+    if (snap.parts_summary) delete snap.parts_summary.money_fields;
+    return snap;
+  };
+  const snap = await asStrippedService();
+  // Parts value: the card, the detail, and a pending value row.
+  const p2 = snap.parts_orders.find((o) => o.order === 'P1002');
+  assert.equal(typeof p2.value, 'number', 'the fixture prices P1002');
+  assert.ok(partsCardOf(await renderRoute('#/parts'), 'P1002').includes('chip money">$313<'), 'the value chip on the card');
+  assert.ok((await renderRoute('#/parts/P1002')).includes('$313'), 'the value on the detail');
+  app.__state().pending.push({ id: 'evt-a-1', ts: '2026-11-30T15:00:00.000Z', actor: 'Kevin', role: 'sales', action: 'parts_update', serial: null, payload: { order: 'P1002', value: 412.5 } });
+  assert.ok((await renderRoute('#/parts/P1002')).includes('value $413'), 'a pending value row reads its figure');
+  // Quote totals.
+  assert.ok((await renderRoute('#/lead/L1006')).includes('<strong>Q2002</strong> · $'), 'a quote total in the Quotes section');
+  // Insights.
+  app.__ui().showInsights = true;
+  const leadsOut = await renderRoute('#/leads');
+  assert.ok(leadsOut.includes('Pipeline insights') && leadsOut.includes('Why we lose'), 'the Insights card, open, for a tech');
+  app.__ui().showInsights = false;
+  // No commission figure anywhere a tech can go — every tab, every lead, every parts order.
+  await asStrippedService();
+  app.__ui().showScore = true;
+  const text = (h) => h.replace(/<[^>]*>/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ');
+  const hashes = [...ROUTES.filter((r) => r !== '#/billing'), '#/customers',
+    ...snap.leads.map((l) => `#/lead/${encodeURIComponent(l.lead)}`),
+    ...snap.parts_orders.map((o) => `#/parts/${encodeURIComponent(o.order)}`)];
+  for (const h of hashes) {
+    const out = await renderRoute(h);
+    assert.ok(!/potential commission|lead-comm/i.test(out), `${h}: no commission row or chip`);
+    assert.ok(!hasCommissionFigure(text(out)), `${h}: no commission figure in the text`);
+  }
+  app.__ui().showScore = null;
+  // The same sweep has teeth: sales on the leads tab DOES carry a commission figure.
+  const kevin = await leadsAs('sales');
+  assert.ok(/potential commission/.test(kevin), 'sales still sees the commission — the strip is service-only');
   await asFull('owner');
 });
 
@@ -4829,7 +4878,12 @@ await check('D115 Customers: #/customers searches the index (keystrokes patch #c
   out = await renderRoute(`#/customer/${withDocs.id}`);
   const card = idx.cards[withDocs.id];
   assert.ok(out.includes(`<h1>${card.name}`) && out.includes('href="#/customers">‹ Customers'), 'header + crumb');
-  assert.ok(out.includes('Reach them') && out.includes(`mailto:${card.email}`), 'the contact block');
+  assert.ok(out.includes('Reach them') && out.includes(`mailto:${encodeURIComponent(card.email)}`), 'the contact block (T-10: the mailto is encoded)');
+  // T-10: the phone is a tel: link — a bare-digits href was a Pages 404 with no back button in the installed app.
+  assert.ok(card.phone, 'the mock card needs a phone');
+  const phoneRow = out.slice(out.indexOf('<dt>Phone</dt>'), out.indexOf('</dd>', out.indexOf('<dt>Phone</dt>')));
+  const phoneHref = (phoneRow.match(/href="([^"]*)"/) || [])[1];
+  assert.ok(phoneHref && phoneHref.startsWith('tel:'), `the phone link starts tel: (got ${phoneHref})`);
   assert.ok(out.includes('<h2>Sales</h2>') && out.includes(`${card.sales_count} sale`), 'the sales caption');
   assert.ok(out.includes(card.docs[0].date) && out.includes(`INV ${card.docs[0].num}`) || out.includes(`RCPT ${card.docs[0].num}`), 'the newest doc, date verbatim');
   assert.ok(out.includes(card.docs[0].lines[0].desc.split('\n')[0].slice(0, 20)), 'a line description');
@@ -5782,6 +5836,183 @@ await check('D137 OT6: a plain lead_close (the chip path) keeps its Undo; a sent
   assert.ok(out.includes(`data-sheet="undo" data-id="${plain.id}"`), 'plain close: Undo');
   assert.ok(!out.includes(`data-sheet="undo" data-id="${sentEv.id}"`), 'sent decline: none');
   await leaveDeclineApi();
+});
+
+/* ============================================ review job 2 — the page ===== */
+
+/** API mode whose /api/data answer the test controls: 'ok' | a status number | 'throw'. */
+async function apiReads(me = { name: 'Josh', role: 'service' }) {
+  const r = await apiAs(me);
+  const base = globalThis.fetch;
+  const ctl = { data: 'ok', post: 'ok', reads: 0 };
+  globalThis.fetch = async (url, init = {}) => {
+    const u = String(url);
+    if (u.endsWith('/api/data')) {
+      ctl.reads++;
+      if (ctl.data === 'throw') throw new TypeError('Load failed');
+      if (typeof ctl.data === 'number') return { ok: false, status: ctl.data, json: async () => ({}) };
+    }
+    if (u.endsWith('/api/event') && init.method === 'POST' && ctl.post === 'throw') throw new TypeError('Load failed');
+    return base(url, init);
+  };
+  return { ...r, ctl };
+}
+const leaveReadsApi = async () => {
+  globalThis.fetch = realFetch;
+  window.location.hostname = 'localhost';
+  window.location.protocol = 'http:';
+  app.__ui().form = null; app.__ui().msg = null;
+  await asFull('owner');
+};
+
+await check('T-08: a failed re-read keeps drawing the board under one line; a dead link still shows the gate', async () => {
+  const { snapshot, ctl } = await apiReads();
+  const good = await renderRoute('#/service');
+  assert.ok(good.includes('kan-col'), 'the board drew');
+  for (const fail of ['throw', 500, 503]) {
+    ctl.data = fail;
+    await app.__refresh();
+    const out = view._html;
+    assert.ok(out.includes('kan-col'), `${fail}: the board is still there`);
+    assert.ok(out.includes("Couldn't refresh — showing the board as of"), `${fail}: and says it could not refresh`);
+    assert.ok(!out.includes("Can't load the board") && !out.includes('Nothing published yet'), `${fail}: not the error card`);
+    assert.ok(out.includes('id="retry"'), `${fail}: with a Retry`);
+  }
+  // Back on air: the line goes.
+  ctl.data = 'ok';
+  await app.__refresh();
+  assert.ok(!view._html.includes("Couldn't refresh"), 'a good read clears the line');
+  // D119: a stage tap on an old board re-reads first; the read fails; the sheet still opens.
+  const t = snapshot.service_queue.find((x) => x.status === 'OPEN');
+  await renderRoute(`#/ticket/${encodeURIComponent(t.ticket)}`);
+  app.__state().loadedAt = 0;
+  ctl.data = 'throw';
+  const reads = ctl.reads;
+  await fireOn('click', fakeTarget('[data-stage]', { dataset: { stage: 'SCHEDULED' } }));
+  await settle();
+  assert.equal(ctl.reads, reads + 1, 'the stale board was re-read before the sheet');
+  assert.deepEqual(app.__ui().form, { kind: 'stage', id: t.ticket, arg: 'SCHEDULED' }, 'the sheet opened after the failed read');
+  assert.ok(view._html.includes("Couldn't refresh") && !view._html.includes("Can't load the board"), 'over the board we had');
+  app.__ui().form = null;
+  // A dead token is the one failure that takes the board away.
+  ctl.data = 401;
+  await app.__refresh();
+  assert.ok(view._html.includes('Link not recognized'), '401 → the gate');
+  await leaveReadsApi();
+});
+
+await check('T-09: a create with no answer says it may have gone through, re-reads the board, never "Not sent"', async () => {
+  const { ctl } = await apiReads({ name: 'Kevin', role: 'sales' });
+  await renderRoute('#/leads');
+  app.__ui().form = { kind: 'new-lead', id: null };
+  ctl.post = 'throw';
+  const reads = ctl.reads;
+  const form = { dataset: { action: 'lead_open' },
+    _fields: { customer: 'Acme Foods', machine_mode: 'TEXT', machine: 'a scrubber', source: 'PHONE', interest: 'RENTAL', priority: 'MEDIUM' },
+    querySelector: (q) => (q === 'button[type=submit]' ? { disabled: false } : null) };
+  form.closest = (q) => (q === 'form.write' ? form : null);
+  const SavedFD = globalThis.FormData;
+  globalThis.FormData = class { constructor(f) { this.f = f; } get(k) { return k in this.f._fields ? this.f._fields[k] : null; } };
+  try {
+    for (const fn of listeners.get('submit') || []) await fn({ target: form, preventDefault() {} });
+  } finally { globalThis.FormData = SavedFD; }
+  await settle();
+  const out = view._html;
+  assert.ok(out.includes('No answer from the server — it may have gone through. Check ⏳ before trying again.'), 'the may-have-gone words');
+  assert.ok(!out.includes('Not sent') && !out.includes('Load failed'), 'not "Not sent", not the raw error');
+  assert.ok(ctl.reads > reads, 'the board was re-read, so a landed create shows its ⏳');
+  assert.equal(app.__ui().form, null, 'the sheet closed — the board under it is what to check');
+  await leaveReadsApi();
+});
+
+await check('T-11: a view that throws draws "Can\'t draw this view — … · build …" with a Reload — never "Loading…" forever', async () => {
+  const snap = await asFull('owner');
+  snap.units.push(null);
+  let out;
+  try {
+    out = await renderRoute('#/');
+  } finally { snap.units.pop(); }
+  assert.ok(out.includes("Can't draw this view — "), 'the error line');
+  assert.ok(/ · build \d{4}-\d{2}-\d{2}-[\w-]+/.test(out), 'names the build');
+  assert.ok(out.includes('data-reload="1"') && out.includes('>Reload<'), 'and a Reload');
+  assert.ok(!out.includes('Loading…'));
+  assert.ok(nodes['#asof'].textContent.includes('data as of'), 'the header still draws');
+  assert.ok(!(await renderRoute('#/')).includes("Can't draw this view"), 'the next good render is the board again');
+  // The page's own last word for an error before the first render (a module that failed to load) is in index.html.
+  const index = fs.readFileSync(path.join(DOCS, 'index.html'), 'utf8');
+  assert.ok(index.includes("Can't draw this view — ") && index.includes('__wssBuild') && index.includes('location.reload()'), 'index.html carries the pre-render fallback');
+  assert.ok(index.indexOf('__wssBootFail') < index.indexOf('<script type="module" src="app.js"'), 'installed before app.js loads');
+});
+
+await check('T-12: a background re-read does not redraw under a focused field in the composer or the lookup; it redraws on blur', async () => {
+  for (const hash of ['#/lead/L1006/quote', '#/customers']) {
+    window.location.href = 'http://localhost:8787/?mock=full&role=sales';
+    window.location.search = '?mock=full&role=sales';
+    await app.__refresh();
+    await renderRoute(hash);
+    await settle();
+    document.activeElement = { tagName: 'TEXTAREA' };
+    document.visibilityState = 'visible';
+    view._html = 'TYPING';
+    for (const fn of listeners.get('visibilitychange') || []) fn();
+    await settle();
+    assert.equal(view._html, 'TYPING', `${hash}: the view was not rewritten under the keyboard`);
+    document.activeElement = null;
+    for (const fn of listeners.get('focusout') || []) fn();
+    await settle();
+    assert.notEqual(view._html, 'TYPING', `${hash}: it redraws once focus leaves`);
+  }
+  // Anywhere else a background re-read redraws as before.
+  await renderRoute('#/');
+  document.activeElement = { tagName: 'INPUT' };
+  view._html = 'TYPING';
+  for (const fn of listeners.get('visibilitychange') || []) fn();
+  await settle();
+  assert.notEqual(view._html, 'TYPING', 'the board redraws — only the composer and the lookup wait');
+  document.activeElement = null;
+  delete document.visibilityState;
+  await asFull('owner');
+});
+
+await check('T-16: every file in sw.js SHELL exists in docs/ — a missing one fails here, not on the phones', async () => {
+  const sw = fs.readFileSync(path.join(DOCS, 'sw.js'), 'utf8');
+  const list = /const SHELL = \[([\s\S]*?)\];/.exec(sw);
+  assert.ok(list, 'SHELL is where the test expects it');
+  const files = [...list[1].replace(/\/\/.*$/gm, '').matchAll(/'([^']+)'/g)].map((m) => m[1]).filter((f) => f !== './');
+  assert.ok(files.length >= 20 && files.includes('app.js'), 'read the list');
+  for (const f of files) assert.ok(fs.existsSync(path.join(DOCS, f)), `sw.js SHELL lists ${f}, which is not in docs/`);
+  // Every module the page imports is in the shell (so the precache is complete).
+  for (const f of fs.readdirSync(DOCS).filter((x) => x.endsWith('.js') && x !== 'sw.js')) assert.ok(files.includes(f), `${f} is missing from SHELL`);
+  assert.ok(!/addAll\(SHELL\)[\s\S]{0,120}\.catch\(/.test(sw), 'a failed precache fails the install — no catch that activates anyway');
+});
+
+await check('T-18: an unparseable generated_at counts as stale — the ⚠️ shows', async () => {
+  const snap = await asFull('owner');
+  const keep = snap.meta.generated_at;
+  snap.meta.generated_at = new Date().toISOString();
+  await renderRoute('#/');
+  assert.ok(!nodes['#asof'].textContent.startsWith('⚠️'), 'a fresh stamp is not stale');
+  for (const bad of ['not a date', '', null]) {
+    snap.meta.generated_at = bad;
+    await renderRoute('#/');
+    assert.ok(nodes['#asof'].textContent.startsWith('⚠️'), `${JSON.stringify(bad)} reads as stale`);
+  }
+  snap.meta.generated_at = keep;
+});
+
+await check('T-19: a hostile stage cannot break out of the kanban column id; a hostile zone figure is escaped in the composer', async () => {
+  const snap = await asFull('owner');
+  const t = snap.service_queue.find((x) => x.status === 'OPEN' && x.machine_owner === 'CUSTOMER');
+  const keep = t.stage;
+  t.stage = 'X" onmouseover="alert(1)';
+  let out;
+  try { out = await renderRoute('#/service'); } finally { t.stage = keep; }
+  assert.ok(!out.includes('onmouseover="alert(1)"'), 'the stage stays inside the attribute');
+  assert.ok(out.includes('id="kan-X&quot; onmouseover=&quot;alert(1)"'), 'escaped like every other snapshot string');
+  const { deliveryHtml } = await import('../docs/composer.js');
+  const html = deliveryHtml({ lines: [{ kind: 'rental', term: 'week' }], zone: '', selfPickup: false },
+    { delivery: { zones: [{ zone: 'Local', minutes: '<img src=x onerror=alert(1)>', delivery: 100, pickup: 100 }] } });
+  assert.ok(html.includes('Local') && !html.includes('<img'), 'the minutes are escaped');
 });
 
 console.log(`\n${passed} checks passed.`);

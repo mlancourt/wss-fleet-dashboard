@@ -80,6 +80,28 @@
     </svg>Leads<span id="tab-leads-badge" class="tab-badge" hidden></span></a>
 </nav>
 
-<script type="module" src="app.js"></script>
+<!-- T-11: the last word before the first render. If app.js fails to load or
+     link (a module missing from a deploy, a syntax error) or throws before it
+     draws anything, say so instead of leaving "Loading…" up for good. Once
+     app.js has drawn once, its own render() handles a broken view. -->
+<script>
+(function () {
+  function show(msg) {
+    if (window.__wssRendered) return;
+    var v = document.getElementById('view');
+    if (!v) return;
+    v.innerHTML = '<h1>Something broke</h1><div class="card crash"><p></p>'
+      + '<div class="actions"><button class="btn" type="button">Reload</button></div></div>';
+    v.querySelector('p').textContent = "Can't draw this view — " + (msg || 'the app did not load')
+      + ' · build ' + (window.__wssBuild || 'unknown');
+    v.querySelector('button').onclick = function () { location.reload(); };
+    window.__wssRendered = true;
+  }
+  window.__wssBootFail = show;
+  window.addEventListener('error', function (e) { show(e && (e.message || (e.error && e.error.message))); });
+  window.addEventListener('unhandledrejection', function (e) { var r = e && e.reason; show(r && r.message ? r.message : String(r)); });
+})();
+</script>
+<script type="module" src="app.js" onerror="window.__wssBootFail &amp;&amp; window.__wssBootFail('app.js did not load')"></script>
 </body>
 </html>

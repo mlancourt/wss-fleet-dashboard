@@ -7,9 +7,9 @@
  * to a ticket-order-shaped tail (ORDERED → IN-TRANSIT → DELIVERED), and the
  * P-number IS the vendor PO, the way W and S are. Three things to keep straight:
  *
- *   1. MONEY IS ABSENT, NOT ZERO. The Worker deletes `value` (every key in
- *      `parts_summary.money_fields`) for a `service` token, and until the
- *      engine flips SHIP_VALUE it ships `value: null` for everyone. Nothing
+ *   1. MONEY IS ABSENT, NOT ZERO. `value` reaches every role (Matt 2026-11-30:
+ *      service sees every figure but commissions, and parts carry none); until
+ *      the engine flips SHIP_VALUE it ships `value: null` for everyone. Nothing
  *      here invents a figure; a null draws nothing.
  *   2. THE GATE. Leaving APPROVED spends money, so ORDERED (and DELIVERED on a
  *      SHOP-STOCK order, which skips the vendor) needs, by `terms`:
@@ -242,9 +242,9 @@ export function inFlightCounts(rows) {
  * the WHOLE ledger (not this page's 14-day window): `windows[w]` = counts for orders
  * opened in the last 7 / 30 / 90 days or ever, `money[w]` the two dollar figures,
  * and (D105) `prev` on every dated window — the same figures for the equal-length
- * window before it, or null when the ledger did not exist yet. The Worker deletes
- * `stats.money` for a service token (prev money rides inside it, so one line strips
- * every dollar); absent money draws nothing — it is not zero. A scoreboard, by
+ * window before it, or null when the ledger did not exist yet. `stats.money` reaches
+ * every role since 2026-11-30 (prev money rides inside it); absent money — an engine
+ * that has not shipped it — draws nothing, it is not zero. A scoreboard, by
  * Matt's ruling (10/15 17:21): "make it more robust and like a KPI dashboard /
  * score board … I want to compare it to previous periods."
  */
@@ -265,7 +265,7 @@ const tone = (key, d) => (d === 'none' || d === 'flat' ? d : BAD_UP.has(key) ? (
  * prevShown, dir, tone, kind } where `dir` compares value to prev ('none' = no arrow),
  * `tone` is the colour to paint it (more lost is 'down' however the arrow points) and
  * `kind` is 'count' | 'ok' | 'bad' | 'money'. Money tiles exist only when the engine
- * shipped `money` (never for service). Lost / dead tiles appear only when either side
+ * shipped `money`. An arrow only when the two figures READ differently (T-06). Lost / dead tiles appear only when either side
  * is non-zero — a row of zeros is a scoreboard nobody reads. `fmt` is the page's
  * money formatter; the scoreboard never formats a dollar itself.
  *   caption  "vs. the 30 days before" · "no earlier period yet" · "all time · 41 days"
@@ -280,7 +280,8 @@ export function partsScoreTiles(summary, win, fmt = (n) => `$${Math.round(n).toL
   const plain = (n) => (n == null ? null : String(Math.round(n * 10) / 10));
   const rate = (n) => (n == null ? null : `${n.toFixed(n >= 10 ? 0 : 1)}/day`);
   const tiles = [];
-  const tile = (key, label, kind, v, p, show) => { const d = dir(v, p); tiles.push({ key, label, kind, value: v, prev: p, shown: show(v), prevShown: show(p), dir: d, tone: tone(key, d) }); };
+  // T-06: two figures that read the same on screen are flat — never "$905 ↑ $905".
+  const tile = (key, label, kind, v, p, show) => { const d = v != null && p != null && show(v) === show(p) ? 'flat' : dir(v, p); tiles.push({ key, label, kind, value: v, prev: p, shown: show(v), prevShown: show(p), dir: d, tone: tone(key, d) }); };
   tile('opened', 'orders', 'count', num(w.opened), pw ? num(pw.opened) : null, plain);
   tile('per_day', 'per day', 'count', num(w.per_day), pw ? num(pw.per_day) : null, rate);
   if (m) tile('avg', 'avg quote', 'money', num(m.avg_value), pm ? num(pm.avg_value) : null, (n) => (n == null ? null : fmt(n)));
