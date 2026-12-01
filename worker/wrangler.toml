@@ -4,6 +4,12 @@ main = "worker.js"
 compatibility_date = "2025-06-01"
 workers_dev = true
 
+# D139 (2026-12-01): the customer's quote link and pixel are served from our own domain —
+# a `*.workers.dev` link in mail from wisconsinscrubandsweep.com is what corporate mail
+# gateways hold. The zone is on Cloudflare since the website cutover (2026-10-13). The page
+# and the engine still call the workers.dev host; old quote links on it keep working.
+routes = [{ pattern = "quotes.wisconsinscrubandsweep.com", custom_domain = true }]
+
 # M2: create the namespace once with
 #   npx wrangler kv namespace create fleet-dashboard --config worker/wrangler.toml
 # and paste the id it prints here. Local dev (Miniflare) ignores the id.
@@ -19,3 +25,16 @@ id = "b420e982edde467dbae09a04c8e41634"
 # go in with `npx wrangler secret put <NAME> --config worker/wrangler.toml` —
 # SENDERS names real people, and this repo is public.
 # D94 (2026-10-14): WSS_TAX_RATE is gone — a quote carries no tax figure.
+
+# D139: where a customer's quote link and pixel point (not a secret). Local dev: override it
+# in worker/.dev.vars or a local send links to production.
+[vars]
+PUBLIC_ORIGIN = "https://quotes.wisconsinscrubandsweep.com"
+
+# D139: Workers Logs, console lines only. Invocation logs stay OFF — they record request
+# URLs, and a quote token (or a crew `?t=`) rides in the URL. "Never log token values."
+[observability]
+enabled = true
+
+[observability.logs]
+invocation_logs = false

@@ -237,7 +237,9 @@ await check('quote_send: renders, sends via Resend from the sender (Bcc + Reply-
   assert.deepEqual(mail.tags, [{ name: 'quote', value: 'Q2001' }]); assert.equal(mail.headers['X-WSS-Quote'], 'Q2001');
   assert.ok(mail.html.includes(`${ORIGIN}/q/${res.token}.pdf`) && mail.html.includes(`${ORIGIN}/q/${res.token}/o.gif`));
   assert.ok(mail.text.includes(`${ORIGIN}/q/${res.token}.pdf`));
-  assert.ok(!('attachments' in mail), 'no attachment — the link is the view signal (Q2)');
+  // D139: the PDF is attached as well as linked — the link is still the view signal.
+  assert.equal(mail.attachments.length, 1); assert.equal(mail.attachments[0].filename, 'WSS-Quote-Q2001.pdf');
+  assert.equal(Buffer.from(mail.attachments[0].content, 'base64').subarray(0, 5).toString('latin1'), '%PDF-', 'the attachment is the PDF itself');
   assert.equal(sent[0].headers['Idempotency-Key'], `quote-${res.token}`);
   const pdf = await env.FLEET_KV.get(`quotepdf:${res.token}`, 'arrayBuffer');
   assert.equal(new TextDecoder().decode(new Uint8Array(pdf).slice(0, 5)), '%PDF-');

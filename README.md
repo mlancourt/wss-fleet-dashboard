@@ -455,6 +455,12 @@ Worker custom domain needs the DNS zone on Cloudflare, and WSS's DNS is run by a
 third party who will add exactly one CNAME. Pages accepts a custom domain over a
 plain CNAME from any host. Do not "simplify" this.
 
+**D139 (2026-12-01):** the zone is on Cloudflare now, and the Worker holds one
+custom domain, `quotes.wisconsinscrubandsweep.com`, for the customer's quote link
+and open pixel (`PUBLIC_ORIGIN` in `worker/wrangler.toml`). The quote email also
+attaches the PDF. Everything else still calls the `workers.dev` host. Workers Logs
+are on (console lines only; invocation logs off, a URL can carry a token).
+
 ---
 
 ## Things that will bite you

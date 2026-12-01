@@ -832,7 +832,14 @@ async function crewEvent({ request, me, env }) {
     refuseMoneyKeys(body.payload);
   }
   // D83: the one action acted on here — it sends an email, and only then is stored.
-  if (action === 'quote_send') return quoteSend({ request, env, me, raw: body.payload });
+  if (action === 'quote_send') {
+    // D139: a refused or failed send leaves a line in the Worker's logs — the status and the reason,
+    // never a token or a body. (Before this a failed send left no trace anywhere.)
+    try { return await quoteSend({ request, env, me, raw: body.payload }); } catch (err) {
+      console.error(`quote_send by ${me.name} failed (${(err && err.status) || 500}):`, err && err.message);
+      throw err;
+    }
+  }
   // D137: the other one — a lead_close carrying an `email` block sends the decline first.
   if (action === 'lead_close' && body.payload && typeof body.payload === 'object' && !Array.isArray(body.payload) && body.payload.email != null) {
     return leadDecline({ env, me, raw: body.payload, serial });
@@ -2479,6 +2486,9 @@ async function quoteSend({ request, env, me, raw }) {
       text: mail.text,
       headers: { 'X-WSS-Quote': number },
       tags: [{ name: 'quote', value: number }],
+      // D139: the PDF rides along as well. A mail gateway that holds or rewrites the link
+      // (Mimecast, Barracuda) still leaves the customer the quote. The link stays the view signal.
+      attachments: [{ filename: `WSS-Quote-${number}.pdf`, content: bytesToB64(pdf) }],
     }, draftId ? `quote-${p.lead}-${draftId}` : `quote-${token}`);
   } catch (err) {
     await releaseQuote(env, { n, prev, number, token, dkey });
@@ -2518,6 +2528,14 @@ async function quoteSend({ request, env, me, raw }) {
   }
   await pokeEngine(env, 'quote_send');
   return json(event, 201);
+}
+
+/** D139: bytes → base64 for a Resend attachment, in chunks (a spread of a 600 KB PDF overflows the stack). */
+function bytesToB64(bytes) {
+  const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  let s = '';
+  for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+  return btoa(s);
 }
 
 const QUOTE_MAY_HAVE_GONE = 'this quote may already have gone — check the lead before resending';
