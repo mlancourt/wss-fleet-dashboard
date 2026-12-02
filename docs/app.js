@@ -21,7 +21,7 @@ import {
   fmtInstantCentral, hoursSince, fmtMoney, isDateStr, fmtDateDow, fmtMD, addDays,
 } from './dates.js';
 import { holdsOf, holdStatus, currentHold, futureHolds, findOverlaps, validateWindow, groupByDate } from './holds.js';
-import { loadData, postEvent as apiPostEvent, deleteEvent, uploadDoc, mockVariant, resolveApiBase, loadCatalog, loadMachine, loadCustomers, loadCustomer, timeoutSignal, TIMEOUT_MS } from './api.js';
+import { loadData, postEvent as apiPostEvent, deleteEvent, uploadDoc, mockVariant, resolveApiBase, loadCatalog, loadMachine, loadQuote, loadCustomers, loadCustomer, timeoutSignal, TIMEOUT_MS } from './api.js';
 import { searchCustomers, pushRecent, docStatus, docTitle, salesCaption, onTracker, fmtCents, RECENT_KEY, RECHECK_MS as CUST_RECHECK_MS, searchUnits, recentKind, ticketCustomerLink } from './customers.js';   // D115 · D128
 
 /* ---- D87: the board settles by itself ---------------------------------------
@@ -106,6 +106,7 @@ import {
   resultsHtml, totalsHtml, syncPrice,
   addRental, addAddon, setTerm, setSelfPickup, applyZone, addonResultsHtml,   // D100
   addPmLine,                                                                 // D135
+  reviseTarget, reviseDraft,                                                 // D142
   canDecline, newDeclineDraft, declineProblem, declinePayload, declinePreviewHtml, declineSheetHtml,   // D137
 } from './composer.js';
 import { quoteState, quoteChipText, quoteStateLong, monDayOf, tokenOf, isTracked } from './quotes.js';
@@ -186,7 +187,7 @@ import {
 /* ============================================================ 1. config ==== */
 
 // The Worker origin (API_BASE) lives in docs/api.js.
-const BUILD = '2026-11-30-review2';   // shown on gate screens so a phone report pins the build
+const BUILD = '2026-12-02-d142';   // shown on gate screens so a phone report pins the build
 // The header badge shows the BUILD's short tag (`d67d`), so a phone screenshot
 // pins the build without the gate screen. Audit 2026-09-25: it was a hand-typed
 // 'v2.1' that nobody bumped since D46.
@@ -352,6 +353,7 @@ const ui = {
   leadFilter: storedLeadFilter(), // 'all' | 'mine' | 'stale'
   form: null,            // { kind, id } — the one open sheet, if any
   msg: null,             // { tone: 'ok'|'bad', text } — shown once at the top of the view
+  reviseLoading: null,   // D142: the Q number a Revise tap is reading back (its button reads "Opening Q2051…")
   showDone: false,       // Dispatch: "Done this week" is collapsed by default
   // null = "nobody has tapped it yet", so the role default applies (§3.1: the
   // scoreboard is open for Kevin and folded away for everyone else). Once it is
@@ -5378,15 +5380,46 @@ function quotesSection(l) {
   return html`<h2>Quotes</h2><div class="card qlist">${raw(sending.map(sendingRow).join(''))}${raw(qs.map(row).join(''))}</div>`;
 }
 
-/** Quote — sales + owner, next to the stage picker; disabled once the lead is closed. */
+/** Quote — sales + owner, next to the stage picker; disabled once the lead is closed.
+ *  D142 RQ1: beside it, Revise <the newest quote> — opens the composer filled from the Worker's record of it. */
 function quoteButton(l) {
   if (!canEditLead(role())) return '';
   const open = l.status === 'OPEN';
+  const rev = reviseTarget(l, state.pending, role());
+  const loading = rev && ui.reviseLoading === rev;
   return html`<div class="actions qbtn-row">
     ${open
-      ? raw(html`<a class="btn" href="#/lead/${raw(enc(l.lead))}/quote">${l.quote && isTracked(l.quote) ? 'Quote again' : 'Quote'}</a>`)
+      ? raw(html`<a class="btn" data-quote-fresh="${l.lead}" href="#/lead/${raw(enc(l.lead))}/quote">${l.quote && isTracked(l.quote) ? 'Quote again' : 'Quote'}</a>`)
       : raw(html`<button class="btn" type="button" disabled>Quote</button>`)}
+    ${rev ? raw(html`<button class="btn ghost" type="button" data-quote-revise="${rev}" data-lead="${l.lead}"${loading ? ' disabled' : ''}>${loading ? `Opening ${rev}…` : `Revise ${rev}`}</button>`) : ''}
   </div>${open ? '' : raw('<div class="form-note">A closed lead takes no quotes.</div>')}`;
+}
+
+/** D142: Revise — read the quote as sent (GET /api/quote/<Qn>) and today's catalog, build the draft, open the composer.
+ *  A draft already revising this number (Kevin left and came back) is reopened as it stands. */
+async function startRevise(id, number) {
+  const l = leadById(leads(), id);
+  if (!l || ui.reviseLoading) return;
+  const have = quoteDrafts.get(id);
+  if (have && have.revises && have.revises.number === number) { window.location.hash = `#/lead/${enc(id)}/quote`; return; }
+  ui.reviseLoading = number; ui.msg = null;
+  render();
+  try {
+    const catP = loadCatalog(ctx(), { force: true }).then((data) => {
+      quoteCatCheckedAt = Date.now(); quoteCat = { state: 'ready', data, error: null }; return data;
+    }, (err) => { if (quoteCat.state === 'ready') return quoteCat.data; throw err; });   // a failed recheck keeps the copy
+    const [cat, rec] = await Promise.all([catP, loadQuote(ctx(), number)]);
+    const r = reviseDraft(rec, l, cat);
+    if (r.error) throw new Error(r.error);
+    quoteDrafts.set(id, r.draft);
+    for (const ln of r.draft.lines) if ((ln.kind === 'machine' || ln.kind === 'rental') && ln.key && ln.listing !== false) fetchListing(ln.key);
+    ui.reviseLoading = null;
+    window.location.hash = `#/lead/${enc(id)}/quote`;
+  } catch (err) {
+    ui.reviseLoading = null;
+    ui.msg = { tone: 'bad', text: `Couldn't open ${number} to revise — ${err.message}` };
+    render();
+  }
 }
 
 // v1.3 (D91): full machine records (specs + description) by key, for the preview's listing card.
@@ -7406,6 +7439,11 @@ document.addEventListener('click', async (ev) => {
   // D137: Send and close on the Out of territory sheet.
   const otEl = ev.target.closest('[data-ot]');
   if (otEl) { if (!otEl.disabled && otEl.dataset.ot === 'send') sendDecline(); return; }
+  // D142: Revise <Qn> on the lead; Quote again opens an empty composer, never a revision left in memory.
+  const revEl = ev.target.closest('[data-quote-revise]');
+  if (revEl) { if (!revEl.disabled) startRevise(revEl.dataset.lead, revEl.dataset.quoteRevise); return; }
+  const freshEl = ev.target.closest('[data-quote-fresh]');
+  if (freshEl) { const dq = quoteDrafts.get(freshEl.dataset.quoteFresh); if (dq && dq.revises) quoteDrafts.delete(freshEl.dataset.quoteFresh); }
   // Segmented control: set the hidden input, then re-evaluate the form's
   // conditional blocks. No re-render — the typed-in fields must survive.
   const tg = ev.target.closest('.toggle .tg');

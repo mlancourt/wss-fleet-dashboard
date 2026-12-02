@@ -140,8 +140,22 @@ export function lineBlocks(lines) {
   });
 }
 
-export const defaultSubject = (number, title) =>
-  `Wisconsin Scrub & Sweep — Quote ${number || NUMBER_PLACEHOLDER}${title ? ` · ${title}` : ''}`;
+/** The default subject. D142 RQ6: a revision reads "Revised Quote" — the only change; an ordinary quote's is as it was. */
+export const defaultSubject = (number, title, revised = false) =>
+  `Wisconsin Scrub & Sweep — ${revised ? 'Revised Quote' : 'Quote'} ${number || NUMBER_PLACEHOLDER}${title ? ` · ${title}` : ''}`;
+
+/**
+ * D142 RQ8: the one line a revised quote carries — "Revised quote — replaces Q2051 of December 1, 2026." —
+ * above the email's line table, in the text part, and (as REPLACES · Q2051) in the PDF header. `revises` =
+ * {number, date}; the date is the OLD quote's, read by the Worker from its own record (never the phone's).
+ * → the sentence, or '' when there is nothing to replace (the quote then renders exactly as before D142).
+ */
+export function revisesLine(revises) {
+  const n = revises && typeof revises.number === 'string' ? revises.number.trim() : '';
+  if (!n) return '';
+  const d = /^\d{4}-\d{2}-\d{2}$/.test(String(revises.date || '')) ? ` of ${longDate(revises.date)}` : '';
+  return `Revised quote — replaces ${n}${d}.`;
+}
 
 /**
  * The terms block (spec v1.1 §6) — WSS's own footer text from the Machinio quotes, word for word,
@@ -345,11 +359,16 @@ export function renderQuoteEmail(q) {
         <td style="padding:6px;text-align:right;white-space:nowrap;font-size:14px${strong ? ';font-weight:bold' : ''}">${esc(value)}</td>
       </tr>`;
 
+  // D142 RQ8: one line above the line table on a revision — absent otherwise, so the email is byte for byte as before.
+  const rev = revisesLine(q.revises);
+  const revHtml = rev ? `
+  <tr><td style="padding:0 18px 8px 18px;font-size:14px;font-weight:bold;color:#1a1a1a">${esc(rev)}</td></tr>` : '';
+
   const html = emailShell(`${bannerRowHtml(q.banner_url, q.business)}
   <tr><td style="padding:18px 18px 4px 18px;font-size:13px;color:#555">
     QUOTE <strong style="color:#1a1a1a">${esc(number)}</strong> · ${esc(longDate(q.date))} · valid through ${esc(longDate(q.expires))}
   </td></tr>
-  <tr><td style="padding:12px 18px 0 18px;font-size:15px">${noteHtml(q.note)}</td></tr>
+  <tr><td style="padding:12px 18px 0 18px;font-size:15px">${noteHtml(q.note)}</td></tr>${revHtml}
   <tr><td style="padding:4px 12px 0 12px">
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse">
       <tr>
@@ -378,6 +397,7 @@ ${signatureRowHtml(sender, q.business)}
     '',
     String(q.note || '').trim(),
     '',
+    ...(rev ? [rev, ''] : []),
     ...textLines,
     '',
     `${pad('Subtotal:', 12)} ${fmtUsd(t.subtotal)}`,

@@ -18,6 +18,7 @@ import {
   DEFAULT_VALID_DAYS, TAX_NOTE_LINE, TAX_EXEMPT_LINE, RENTAL_TERMS, TERM_LABEL, TERM_SHORT, SHORT_TERMS,
   declinePrefill, renderDeclineEmail,
 } from './quote-email.js';
+import { isTracked } from './quotes.js';
 
 export const BRAND_CHIPS = ['Factory Cat', 'Kodiak', 'Tomcat', 'other', 'Used', 'Rentals'];   // D100: Rentals narrows to the rental listings · D136: Used to the used units
 export const RENTAL_CHIP = 'Rentals';
@@ -152,6 +153,14 @@ export function noteTemplate(lead, pickedTitle = null, rental = false) {
     return `Hi ${first},\n\nThanks for reaching out about renting ${about}. Here's the rental quote for ${l.customer || 'you'} — rate, delivery and pick-up are itemized below.${ask}\n\nLet me know the dates you're thinking and I'll get it on the schedule.`;
   }
   return `Hi ${first},\n\nThanks for reaching out about ${about}. Here's the quote for ${what} for ${l.customer || 'you'}.${ask}\n\nHappy to set up a demo — just reply or call me.`;
+}
+
+/** D142 RQ6: a revision's note starts fresh and short — never the old note re-sent. Kevin edits or wipes it. */
+export function reviseNoteTemplate(lead, pickedTitle, replaces) {
+  const l = lead || {};
+  const first = String(l.contact || '').trim().split(/\s+/)[0] || 'there';
+  const what = pickedTitle || l.machine || 'the machine';
+  return `Hi ${first},\n\nHere's the revised quote for ${what}, updated as we discussed. It replaces ${replaces}.\n\nLet me know if you have any questions.`;
 }
 
 /**
@@ -303,9 +312,12 @@ export function removeLine(draft, id, lead = null, catalog = null) {
   if (catalog && !draft.selfPickup) applyZone(catalog, draft);
 }
 
-/** Re-write the note for the current first machine — only while Kevin hasn't touched it. */
+/** Re-write the note for the current first machine — only while Kevin hasn't touched it. D142: a revision keeps its own template. */
 export function retemplate(draft, lead) {
-  if (!draft.noteTouched && lead) draft.note = noteTemplate(lead, firstTitle(draft), hasRentalLine(draft) || (!draft.lines.length && lead.interest === 'RENTAL'));
+  if (draft.noteTouched || !lead) return;
+  draft.note = draft.revises
+    ? reviseNoteTemplate(lead, firstTitle(draft), draft.revises.number)
+    : noteTemplate(lead, firstTitle(draft), hasRentalLine(draft) || (!draft.lines.length && lead.interest === 'RENTAL'));
 }
 
 export const hasRentalLine = (draft) => draft.lines.some((l) => l.kind === 'rental');
@@ -348,7 +360,7 @@ const firstTitle = (draft) => {
   return m ? m.description : null;
 };
 
-export const subjectOf = (draft) => (draft.subject != null ? draft.subject : defaultSubject(null, firstTitle(draft)));
+export const subjectOf = (draft) => (draft.subject != null ? draft.subject : defaultSubject(null, firstTitle(draft), !!draft.revises));   // D142 RQ6
 export const ccList = (draft) => String(draft.cc || '').split(/[,;\s]+/).map((s) => s.trim()).filter(Boolean);
 
 /** The quote_send payload. Throws nothing; draftProblem() says what's wrong first. */
@@ -391,7 +403,7 @@ export function draftPayload(draft) {
   // D100: delivery + pick-up as two text lines (matrix rule 1 — always separate), the zone named, the surcharge noted.
   if (hasRentalLine(draft) && !draft.selfPickup) {
     const z = draft.zone ? ` (${draft.zone} zone)` : '';
-    const short = isShortTerm(draft) ? 'Includes the 20% short-term surcharge.' : null;
+    const short = isShortTerm(draft) ? SURCHARGE_NOTE : null;
     const dl = parseMoney(draft.delivery);
     if (dl != null && !Number.isNaN(dl)) lines.push({ kind: 'text', description: `Delivery${z}`, qty: 1, unit: dl, ...(short ? { note: short } : {}) });
     const pu = parseMoney(draft.pickup);
@@ -403,7 +415,123 @@ export function draftPayload(draft) {
     lead: draft.lead, to: String(draft.to || '').trim(), cc: ccList(draft), subject: subjectOf(draft),
     lines, tax: !!draft.tax, note: String(draft.note || ''), valid_days: DEFAULT_VALID_DAYS,
     ...(draft.draftId ? { draft_id: draft.draftId } : {}),
+    ...(draft.revises ? { revises: draft.revises.number } : {}),   // D142 RQ7 — the Worker checks it and reads the old date itself
   };
+}
+
+/** D100: the note draftPayload puts on a day / weekend quote's delivery + pick-up lines. */
+export const SURCHARGE_NOTE = 'Includes the 20% short-term surcharge.';
+
+/* ---- D142 — revise a sent quote ------------------------------------------------------------------- */
+
+/** RQ1: the number a Revise button would revise on this lead, or null. Sales/owner, an OPEN lead, and the lead's NEWEST
+ *  quote a Tracker quote: the last pending quote_send's number when one is pending (so a quote sent two minutes ago
+ *  can be revised before the engine files it), else `lead.quote` when it is tracked. Only the newest — ever. */
+export function reviseTarget(lead, pending, role) {
+  if (!lead || lead.status !== 'OPEN' || (role !== 'sales' && role !== 'owner')) return null;
+  const sends = (pending || []).filter((e) => e && e.action === 'quote_send' && e.payload && e.payload.lead === lead.lead && e.result && e.result.number);
+  if (sends.length) return sends[sends.length - 1].result.number;
+  const q = lead.quote && typeof lead.quote === 'object' ? lead.quote : null;
+  return isTracked(q) && q.number ? q.number : null;
+}
+
+const DELIVERY_RE = /^Delivery(?: \((.+) zone\))?$/;
+const PICKUP_RE = /^Pick-up(?: \((.+) zone\))?$/;
+/** A text line draftPayload wrote from the Delivery / Pick-up fields: the label, qty 1, and no note or the surcharge note. */
+const zoneLine = (l, re) => !!l && l.kind === 'text' && re.test(String(l.description || '')) && (l.qty == null || l.qty === 1)
+  && (!l.note || l.note === SURCHARGE_NOTE);
+const optionName = (o) => `${o && o.part ? `${o.part} ` : ''}${(o && o.description) || ''}`.trim();
+
+/**
+ * RQ3–RQ6: the stored quote (GET /api/quote/<Qn>: {number, lead, date, to, cc, lines, tax, valid_days}) → a composer
+ * draft that sends what was sent, with a NEW draft_id. Pure.
+ *   - every line as sent: unit prices as quoted (RQ4); `list` from TODAY's catalog, the discount re-derived from the two;
+ *     options, qty, line note, Include listing; rental term / qty / rate; add-ons (a PM-* add-on straight after its machine
+ *     goes back under it); free text.
+ *   - the trailing Freight, and on a rental quote the trailing Delivery / Pick-up lines, go back into their own fields
+ *     (never doubled as text lines). A rental quote with neither is a self-pickup quote.
+ *   - a catalog-keyed machine or rental line whose key today's catalog lacks, and an option its machine no longer offers,
+ *     is left out and named in `notCarried` (RQ5) — never dropped quietly.
+ *   - the note starts from the short revision template, untouched (RQ6); the subject is the revised default.
+ * → { draft, notCarried } or { error } when the record is not a quote on this lead.
+ */
+export function reviseDraft(rec, lead, catalog) {
+  if (!rec || typeof rec !== 'object' || !lead || rec.lead !== lead.lead || !rec.number) {
+    return { error: `${(rec && rec.number) || 'That quote'} is not a quote on ${(lead && lead.lead) || 'this lead'}.` };
+  }
+  const d = newDraft(lead);
+  d.revises = { number: rec.number, date: rec.date || null };
+  d.to = typeof rec.to === 'string' && rec.to ? rec.to : d.to;
+  d.cc = (Array.isArray(rec.cc) ? rec.cc : []).join(', ');
+  d.tax = rec.tax !== false;
+  const notCarried = [];
+  const lines = (Array.isArray(rec.lines) ? rec.lines : []).filter((l) => l && typeof l === 'object');
+  if (lines.length && lines[lines.length - 1].kind === 'freight') d.freight = money2(lines.pop().unit);
+  if (lines.some((l) => l.kind === 'rental')) {
+    let pu = null; let dl = null;
+    if (zoneLine(lines[lines.length - 1], PICKUP_RE)) pu = lines.pop();
+    if (zoneLine(lines[lines.length - 1], DELIVERY_RE)) dl = lines.pop();
+    if (dl || pu) {
+      const z = (dl && DELIVERY_RE.exec(dl.description)[1]) || (pu && PICKUP_RE.exec(pu.description)[1]) || null;
+      d.zone = z;
+      d.delivery = dl ? money2(dl.unit) : ''; d.deliveryTouched = true;   // as quoted — a zone never re-prices it
+      d.pickup = pu ? money2(pu.unit) : ''; d.pickupTouched = true;
+    } else {
+      d.selfPickup = true;
+      d.zone = zoneForCity(catalog, lead.site);                            // un-ticking self-pickup refills from here
+    }
+  }
+  const machines = new Map(((catalog && catalog.machines) || []).filter(Boolean).map((m) => [m.key, m]));
+  const rentals = new Map(((catalog && catalog.rentals) || []).filter(Boolean).map((r) => [r.key, r]));
+  const str = (v) => (v == null ? '' : String(v));
+  let lastMachine = null;   // the machine line just carried — a PM-* add-on straight after it goes back under it
+  for (const l of lines) {
+    const qty = String(Number.isInteger(l.qty) ? l.qty : 1);
+    const unit = money2(l.unit);
+    if (l.kind === 'machine') {
+      const m = l.key ? machines.get(l.key) : null;
+      if (l.key && !m) { notCarried.push(str(l.description) || l.key); lastMachine = null; continue; }
+      const line = {
+        id: ++d.seq, kind: 'machine', key: l.key || undefined, description: str(l.description || (m && m.title)), model: str(l.model || (m && m.model)),
+        stock: str(m && m.stock), qty, unit, list: m && typeof m.list === 'number' ? m.list : null, discount: '', note: str(l.note),
+        manufacturer: str(m && m.manufacturer),
+        ...(isUsed(m) ? { condition: 'used', serial: str(m.serial) } : {}),
+        series: (m && m.series) || null, deck_in: m && m.deck_in != null ? m.deck_in : null, deck_type: (m && m.deck_type) || null, options: [],
+        listing: l.listing !== false,
+      };
+      syncPrice(line, 'unit');   // RQ4: the discount = today's list − the price as quoted
+      const offered = m ? groupsFor(catalog, line).flatMap((g) => g.items) : [];
+      for (const o of Array.isArray(l.options) ? l.options : []) {
+        const item = offered.find((i) => (o.part ? i.part === o.part : i.description === o.description));
+        if (!item) { notCarried.push(`${optionName(o)} — option on ${line.description}`); continue; }
+        line.options.push({ part: item.part, description: str(o.description || item.description), list: item.list, unit: money2(o.unit) });
+      }
+      d.lines.push(line);
+      lastMachine = line;
+      continue;
+    }
+    if (l.kind === 'rental') {
+      const r = l.key ? rentals.get(l.key) : null;
+      lastMachine = null;
+      if (l.key && !r) { notCarried.push(str(l.description) || l.key); continue; }
+      d.lines.push({
+        id: ++d.seq, kind: 'rental', key: l.key || undefined, description: str(l.description || (r && r.title)), model: str(l.model || (r && r.model)),
+        stock: str(r && r.stock), rate_class: (r && r.rate_class) || null, rates: (r && r.rates) || {}, term: l.term, qty, unit,
+        note: str(l.note), listing: l.listing !== false,
+      });
+      continue;
+    }
+    const pmFor = l.kind === 'addon' && lastMachine && typeof l.stock === 'string' && l.stock.startsWith(PM_PREFIX) ? lastMachine.id : null;
+    lastMachine = null;
+    d.lines.push({
+      id: ++d.seq, kind: l.kind === 'addon' ? 'addon' : 'text', ...(l.kind === 'addon' ? { stock: str(l.stock) } : {}),
+      description: str(l.description), qty, unit, note: str(l.note), ...(pmFor ? { pm_for: pmFor } : {}),
+    });
+  }
+  d.note = reviseNoteTemplate(lead, firstTitle(d), rec.number);
+  d.noteTouched = false;
+  d.notCarried = notCarried;
+  return { draft: d, notCarried };
 }
 
 /** The one thing to fix before Send, in plain words — or null. Mirrors the Worker's refusals. */
@@ -474,7 +602,15 @@ export function previewInput(draft, lead, catalog, { today, expires, me, listing
     lines, tax: p.tax, tax_rate: null,
     note: p.note, business: (catalog && catalog.business) || null, pdf_url: null, pixel_url: null, banner_url: BANNER_PATH,
     listings,
+    ...(draft.revises ? { revises: draft.revises } : {}),   // D142 RQ8 — the line the send carries, from the same record
   };
+}
+
+/** D142 RQ5: the one notice at the top of a revision — each line or option that didn't carry over, by name. */
+export function notCarriedHtml(draft) {
+  const gone = (draft && draft.revises && draft.notCarried) || [];
+  if (!gone.length) return '';
+  return `<div class="alert qc-notcarried">${gone.map((x) => `<div>Not carried over from ${esc(draft.revises.number)}: ${esc(x)}</div>`).join('')}</div>`;
 }
 
 /* ================================================================ views == */
@@ -677,8 +813,8 @@ export function composerView(draft, lead, cat, opts = {}) {
   const crumb = `<a class="crumb" href="#/lead/${encodeURIComponent(lead.lead)}">‹ ${esc(lead.lead)} · ${esc(lead.customer || '')}</a>`;
   const head = `
     <div class="detail-head">
-      <div class="h">Quote <span class="unit-serial">${NUMBER_PLACEHOLDER}</span></div>
-      <div class="s">${esc([lead.customer, lead.contact].filter(Boolean).join(' · '))}</div>
+      <div class="h">${draft.revises ? 'Revised quote' : 'Quote'} <span class="unit-serial">${NUMBER_PLACEHOLDER}</span></div>
+      <div class="s">${esc([lead.customer, lead.contact, draft.revises && `replaces ${draft.revises.number}`].filter(Boolean).join(' · '))}</div>
     </div>`;
   if (cat.state !== 'ready') {
     return `${crumb}${head}${cat.state === 'error'
@@ -686,7 +822,7 @@ export function composerView(draft, lead, cat, opts = {}) {
       : '<div class="loading">Loading the catalog…</div>'}`;
   }
   const catalog = cat.data;
-  const err = draft.error ? `<div class="alert">⚠️ ${esc(draft.error)}</div>` : '';
+  const err = (draft.error ? `<div class="alert">⚠️ ${esc(draft.error)}</div>` : '') + notCarriedHtml(draft);   // D142 RQ5
   if (draft.view === 'preview') {
     return `${crumb}${head}${err}<div class="qc" id="qc">${previewHtml(draft, lead, catalog, opts)}${barHtml(draft, catalog)}</div>`;
   }

@@ -10,7 +10,7 @@
  * throwing mid-send.
  */
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
-import { lineBlocks, quoteTotals, fmtCents, fmtUsd, quoteTerms, TAX_EXEMPT_LINE, TAX_NOTE_LINE, FOOTER_LINE, quoteListings, hasRental, RENTAL_NOTES, RENTAL_NOTES_HEAD } from '../docs/quote-email.js';
+import { lineBlocks, quoteTotals, fmtCents, fmtUsd, quoteTerms, TAX_EXEMPT_LINE, TAX_NOTE_LINE, FOOTER_LINE, quoteListings, hasRental, RENTAL_NOTES, RENTAL_NOTES_HEAD, revisesLine } from '../docs/quote-email.js';
 import { LOGO_JPEG_B64 } from './quote-logo.js';
 
 const RED = rgb(0xB7 / 255, 0x1C / 255, 0x1C / 255);
@@ -146,6 +146,7 @@ export async function renderQuotePdf(q) {
   y = yy - 22;
   text('Quote', M, y, 26, font, RED);
   const meta = [['QUOTE #', q.number], ['DATE', numDate(q.date)], ['VALID THROUGH', numDate(q.expires)]];
+  if (revisesLine(q.revises)) meta.push(['REPLACES', q.revises.number.trim()]);   // D142 RQ8 — a revision only
   let my = y + 22;
   for (const [k, v] of meta) {
     right(k, M + W - 82, my, 9, bold);

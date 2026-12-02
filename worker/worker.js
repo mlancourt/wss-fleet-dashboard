@@ -371,7 +371,11 @@ const MAX_QUOTE_LINES = 25;
 const MAX_QUOTE_OPTIONS = 40;                     // per machine line
 const MAX_QUOTE_UNIT = 10000000;
 const MAX_CC = 5;
-const QUOTE_KEYS = new Set(['lead', 'to', 'cc', 'subject', 'lines', 'tax', 'note', 'valid_days', 'draft_id']);   // draft_id: T-02 (read by quoteSend, never stored)
+const QUOTE_KEYS = new Set(['lead', 'to', 'cc', 'subject', 'lines', 'tax', 'note', 'valid_days', 'draft_id', 'revises']);   // draft_id: T-02 (read by quoteSend, never stored) · revises: D142
+// D142 — revise a sent quote: GET /api/quote/<Qn> reads the Worker's own record back (sales/owner), and `revises` on a
+// quote_send names the quote it replaces. The number shape, as the engine's NUMBER_RE.
+const QUOTE_NUMBER_RE = /^Q\d{4,}$/;
+const QUOTE_ONE_RE = /^\/api\/quote\/(.+)$/;
 // D137 — the out-of-territory decline: the only reason an email may ride on, and the email block's keys.
 const DECLINE_REASON = 'OUT-OF-AREA';
 const DECLINE_EMAIL_KEYS = new Set(['to', 'cc', 'subject', 'body']);
@@ -498,6 +502,19 @@ async function route(request, env, url) {
     const me = await crewAuth(request, url, env);
     if (!me) return json({ error: 'unauthorized' }, 401);
     return crewCatalogOne({ env, me, rawKey: catOne[1] });
+  }
+
+  // D142 — one sent quote, read back for the composer's Revise. Same shape of gate as the catalog.
+  const quoteOne = QUOTE_ONE_RE.exec(path);
+  if (quoteOne) {
+    if (method !== 'GET') {
+      const res = json({ error: 'method not allowed' }, 405);
+      res.headers.set('Allow', 'GET');
+      return res;
+    }
+    const me = await crewAuth(request, url, env);
+    if (!me) return json({ error: 'unauthorized' }, 401);
+    return crewQuoteOne({ env, me, rawNumber: quoteOne[1] });
   }
 
   // D115 — one customer's card (last 5 sales docs). Same shape of gate as the catalog.
@@ -2030,6 +2047,33 @@ async function crewCatalogOne({ env, me, rawKey }) {
   return json(m);
 }
 
+/**
+ * GET /api/quote/<Qn> — D142 RQ2: a sent quote as the Worker recorded it, for the composer's Revise.
+ * Sales/owner only (403 service/intake), 400 malformed, 404 unknown. `quotenum:<Qn>` → `quote:<token>`, and ONLY
+ * {number, lead, date, to, cc, lines, tax, valid_days} go back — never the token, the Resend id, the mailbox or the
+ * totals. Reads only; nothing is written.
+ */
+async function crewQuoteOne({ env, me, rawNumber }) {
+  if (me.role !== 'sales' && me.role !== 'owner') return json({ error: `role ${me.role} cannot read a quote — quotes are Kevin's and Matt's` }, 403);
+  let number;
+  try { number = decodeURIComponent(rawNumber); } catch { number = ''; }
+  if (!QUOTE_NUMBER_RE.test(number)) return json({ error: 'bad quote number' }, 400);
+  const rec = await quoteRecordByNumber(env, number);
+  if (!rec) return json({ error: `${number} is not on file` }, 404);
+  return json({
+    number: rec.number, lead: rec.lead, date: rec.date, to: rec.to, cc: Array.isArray(rec.cc) ? rec.cc : [],
+    lines: Array.isArray(rec.lines) ? rec.lines : [], tax: rec.tax !== false, valid_days: rec.valid_days,
+  });
+}
+
+/** D142: `quotenum:<Qn>` → the stored `quote:<token>` record, or null. */
+async function quoteRecordByNumber(env, number) {
+  const token = await env.FLEET_KV.get(`quotenum:${number}`);
+  if (!token || !QUOTE_TOKEN_RE.test(token)) return null;
+  const rec = await env.FLEET_KV.get(`quote:${token}`, 'json');
+  return rec && typeof rec === 'object' && rec.number === number ? rec : null;
+}
+
 /* ------------------------------------------------------- customers (D115) */
 
 // D128 (2026-11-09): the lookup opens to the techs. Owner · sales · service read the index and the card; intake
@@ -2236,6 +2280,13 @@ function cleanQuote(p, catalog) {
     valid_days = p.valid_days;
   }
 
+  // D142 RQ7: the quote this one replaces — the shape here; that it is a quote on this lead is quoteSend's (it reads KV).
+  let revises = null;
+  if (p.revises != null) {
+    if (typeof p.revises !== 'string' || !QUOTE_NUMBER_RE.test(p.revises.trim())) throw httpError(400, 'revises must be a quote number (Q2051)');
+    revises = p.revises.trim();
+  }
+
   if (!Array.isArray(p.lines) || !p.lines.length) throw httpError(400, 'a quote needs at least one line');
   if (p.lines.length > MAX_QUOTE_LINES) throw httpError(400, `a quote is limited to ${MAX_QUOTE_LINES} lines`);
   const byKey = new Map(((catalog && catalog.machines) || []).map((m) => [m.key, m]));
@@ -2376,7 +2427,7 @@ function cleanQuote(p, catalog) {
     if (lineNote) out.note = lineNote;
     return out;
   });
-  return { lead, to, cc, subject, lines, tax, note, valid_days };
+  return { lead, to, cc, subject, lines, tax, note, valid_days, ...(revises ? { revises } : {}) };   // no `revises` key unless sent
 }
 
 /** The lead row from the CURRENT snapshot (spec §3 rejects): it must exist and be OPEN. `verb` words the refusal. */
@@ -2427,6 +2478,13 @@ async function quoteSend({ request, env, me, raw }) {
   const catalog = await env.FLEET_KV.get('catalog', 'json');
   const p = cleanQuote(raw, catalog);
   const lead = await quoteLead(env, p.lead);
+  // D142 RQ7: `revises` must resolve to a quote on THIS lead; its date comes from that record, never from the phone.
+  let revised = null;
+  if (p.revises) {
+    const old = await quoteRecordByNumber(env, p.revises);
+    if (!old || old.lead !== p.lead) throw httpError(400, `${p.revises} is not a quote on this lead`);
+    revised = { number: old.number, date: old.date || null };
+  }
   const totals = quoteTotals(p.lines, p.tax);   // D94: tax 0, total = subtotal, tax_rate null — the invoice computes tax
 
   // v1.3 (D91): the full catalog record for every line whose listing rides along, and its photo for the
@@ -2452,7 +2510,7 @@ async function quoteSend({ request, env, me, raw }) {
   const expires = centralDate(p.valid_days);
   const sent_at = new Date().toISOString();
   const firstMachine = p.lines.find((l) => l.kind === 'machine' || l.kind === 'rental');   // D100: a rental titles the subject too
-  const subject = (p.subject || defaultSubject(number, firstMachine && firstMachine.description)).split(NUMBER_PLACEHOLDER).join(number);
+  const subject = (p.subject || defaultSubject(number, firstMachine && firstMachine.description, !!revised)).split(NUMBER_PLACEHOLDER).join(number);
   const business = (catalog && catalog.business) || null;
   const q = {
     number, date, expires, valid_days: p.valid_days, customer: lead.customer || null, contact: lead.contact || null,
@@ -2460,12 +2518,14 @@ async function quoteSend({ request, env, me, raw }) {
     pdf_url: `${origin}/q/${token}.pdf`, pixel_url: `${origin}/q/${token}/o.gif`,
     // v1.1 §3 step 4: the banner is served by the Tracker's Pages origin (the Worker hosts no static assets).
     banner_url: bannerUrl(env),
+    ...(revised ? { revises: revised } : {}),     // D142 RQ8: the "replaces" line on the email, the text and the PDF
   };
   const record = {
     number, token, lead: p.lead, customer: lead.customer || null, contact: lead.contact || null,
     to: p.to, cc: p.cc, subject, by: me.name, mailbox: sender.mailbox, sent_at, date, expires,
     lines: p.lines, tax: p.tax, tax_rate: totals.tax_rate, subtotal: totals.subtotal, tax_amount: totals.tax, total: totals.total,
     valid_days: p.valid_days, resend_id: null,
+    ...(revised ? { revises: revised.number } : {}),   // D142
   };
 
   let resendId;

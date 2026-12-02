@@ -4,10 +4,13 @@
  * The rank is the spec's: VIEWED outranks DELIVERED, EXPIRED outranks both.
  * BOUNCED sits under VIEWED — a customer who opened the PDF got the email,
  * whatever a stray bounce on the Bcc says.
+ *
+ * D142 RQ10: SUPERSEDED (a later quote on the lead `revises` this one) sits at the top — the live overlay
+ * never pulls a replaced quote back down to Viewed, and the engine never expires it.
  */
 
-export const QUOTE_STATUSES = ['SENT', 'DELIVERED', 'BOUNCED', 'VIEWED', 'EXPIRED'];
-const RANK = { SENT: 0, DELIVERED: 1, BOUNCED: 2, VIEWED: 3, EXPIRED: 4 };
+export const QUOTE_STATUSES = ['SENT', 'DELIVERED', 'BOUNCED', 'VIEWED', 'EXPIRED', 'SUPERSEDED'];
+const RANK = { SENT: 0, DELIVERED: 1, BOUNCED: 2, VIEWED: 3, EXPIRED: 4, SUPERSEDED: 5 };
 export const statusRank = (s) => (Object.prototype.hasOwnProperty.call(RANK, s) ? RANK[s] : -1);
 const higher = (a, b) => (statusRank(b) > statusRank(a) ? b : a);
 
@@ -86,9 +89,13 @@ export function monDayOf(v) {
   return MON_DAY_CT.format(new Date(t));
 }
 
+/** D142 RQ10: "replaced by Q2052" (just "replaced" on a row that doesn't name its successor). */
+export const replacedText = (q) => `replaced${q && q.superseded_by ? ` by ${q.superseded_by}` : ''}`;
+
 /** The Quotes-section state words, longer form: "Viewed Oct 9 (2×)", "Bounced (mailbox full)". */
 export function quoteStateLong(q) {
   if (!isTracked(q)) return '';
+  if (q.status === 'SUPERSEDED') return replacedText(q);
   if (q.status === 'EXPIRED') return 'Expired';
   if (q.status === 'VIEWED' || q.viewed_at) {
     const n = Number(q.viewed_count) || 0;
@@ -102,7 +109,7 @@ export function quoteStateLong(q) {
 
 /**
  * The chip's second half, and how loud: `not viewed` → `Delivered` (muted) /
- * `Opened 10/9` (muted) / `Viewed 10/9` (bold) / `Bounced` (red) / `Expired`.
+ * `Opened 10/9` (muted) / `Viewed 10/9` (bold) / `Bounced` (red) / `Expired` / `replaced by Q2052` (quiet, D142).
  * → { text, tone } with tone ∈ quiet | muted | strong | bad | expired.
  */
 export const isTracked = (q) => !!q && (QUOTE_STATUSES.includes(q.status) || !!tokenOf(q));
@@ -111,6 +118,7 @@ export function quoteState(q) {
   // A pre-D83 quote (Mission Control's {number, file, sent}) was never tracked — say nothing rather than "not viewed".
   if (!isTracked(q)) return { text: '', tone: 'quiet' };
   const s = q.status;
+  if (s === 'SUPERSEDED') return { text: replacedText(q), tone: 'quiet' };   // D142 RQ10 — a view on the old link stamps, never shows
   if (s === 'EXPIRED') return { text: 'Expired', tone: 'expired' };
   if (s === 'VIEWED' || q.viewed_at) return { text: `Viewed ${mdOf(q.viewed_at)}`.trim(), tone: 'strong' };
   if (s === 'BOUNCED') return { text: 'Bounced', tone: 'bad' };

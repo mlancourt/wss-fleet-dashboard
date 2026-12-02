@@ -4364,6 +4364,20 @@ await check('D83: Quote button for sales + owner on an open lead; none for servi
   assert.ok(c5.includes('<span class="qhalf qs-quiet">sending…</span>'));
 });
 
+await check('D142 RQ1: Revise <the newest quote> beside Quote again — sales + owner, the pending send when there is one; none for service, none on a pre-D83 quote alone', async () => {
+  for (const role of ['sales', 'owner']) {
+    const out = await leadsAs(role, '#/lead/L1006');
+    assert.ok(out.includes('data-quote-revise="Q2002" data-lead="L1006">Revise Q2002</button>'), `${role}: revise the newest`);
+    assert.ok(!out.includes('Revise Q2001'), `${role}: history rows get no button`);
+  }
+  const l5 = await leadsAs('sales', '#/lead/L1005');
+  assert.ok(l5.includes('>Revise Q2004</button>'), 'a quote sent minutes ago (still pending) can be revised');
+  const fresh = await leadsAs('sales', '#/lead/L1004');
+  assert.ok(!fresh.includes('data-quote-revise'), 'no quote, no Revise');
+  const svc = await leadsAs('service', '#/lead/L1006');
+  assert.ok(!svc.includes('data-quote-revise'), 'none for service');
+});
+
 await check('D83 + Matt 2026-11-30: service sees the chips AND the quote totals (the Worker keeps them; only commissions go)', async () => {
   window.location.href = 'http://localhost:8787/?mock=full&role=service&pending=1';
   window.location.search = '?mock=full&role=service&pending=1';

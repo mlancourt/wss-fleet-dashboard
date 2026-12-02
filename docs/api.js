@@ -362,6 +362,20 @@ export async function loadCustomer({ url, token, apiBase = API_BASE, fetch = def
   return c;
 }
 
+/* ---- D142: one sent quote, read back for Revise ----------------------------
+ * GET /api/quote/<Qn> → {number, lead, date, to, cc, lines, tax, valid_days} — the Worker's own record of
+ * what was sent. Never cached: a Revise always reads the record fresh.
+ */
+export async function loadQuote({ url, token, apiBase = API_BASE, fetch = defaultFetch, timeoutMs = TIMEOUT_MS }, number) {
+  if (mockVariant(url, apiBase)) throw fail('error', 'The mock board has no sent quotes to revise.');
+  if (!token) throw fail('no-token', 'No token.');
+  const res = await timedFetch(fetch, `${apiBase}/api/quote/${encodeURIComponent(number)}`, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' }, timeoutMs);
+  if (res.status === 403) throw fail('forbidden', 'Quotes are Kevin\'s and Matt\'s.');
+  if (res.status === 404) throw fail('not-found', `${number} isn't on file with the Worker.`);
+  if (!res.ok) throw fail('error', `quote/${number} ${res.status}`);
+  return timedJson(res, timeoutMs);
+}
+
 /* ---- v1.3 (D91): one machine's full record ---------------------------------
  * GET /api/catalog/<key> → the machine with `specs` + `description`, which the
  * list leaves off. Fetched when Kevin picks a machine so the preview's listing
