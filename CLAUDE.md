@@ -47,6 +47,14 @@ If real data ever looks wrong, **report it — never "fix" data**. The vault win
 7. **All timestamps you generate are UTC ISO-8601.** All business dates in the snapshot are date-only strings (`YYYY-MM-DD`) in Central time — **render them verbatim as text. NEVER `new Date("YYYY-MM-DD")`** — JS parses date-only strings as UTC midnight and Central-time users see yesterday. This bug is disqualifying.
 8. **End every worktree session with `git branch --no-merged main` — it must print nothing.** A worktree commits on its own branch; if the session ends before the merge, `main` never sees the fix and nothing in `npm test` or `git status` will tell you. (2026-09-25 audit: the `.segbar .seg` fix sat unmerged on a pruned worktree while the bug was live.)
 
+## Build small
+
+The spec is the whole job. Write the smallest diff that does it.
+
+- **Reuse first.** Use what the spec names and what is already in this repo before writing anything new.
+- **Add nothing the spec didn't ask for:** no new state, setting, option, flag, file, dependency or abstraction, and no handling for cases the spec doesn't name.
+- **If the spec seems to need more** (a missing case, a second state, a new helper), stop and say so in your report. Don't build it on your own judgment.
+
 ## Repo layout
 
 ```
