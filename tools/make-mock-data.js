@@ -58,6 +58,9 @@
  *     variant ships `leads: []` with zeroed money and every rate/median null —
  *     the real snapshot's shape on a quiet day, which is NOT the same as the
  *     legacy file's total absence of the keys.
+ *   - D143: two BACKBURNER leads (soonest `until` first in the strip) and one OPEN
+ *     lead with `returned` set (the ↩ chip); `leads_summary.backburner`,
+ *     `scoreboard.backburner` and `scoreboard.money.backburner_value` derived from them.
  *
  * Usage: node tools/make-mock-data.js [outdir]     (default: docs/mock)
  * No dependencies. Node 18+.
@@ -2018,6 +2021,11 @@ function buildLeads({ withLeads, demoHold, demoUnit, service_queue }) {
       // fine — the customer already has it. Docs are never stripped and never
       // role-gated, so this survives the service money gate untouched.
       docs: o.docs || [],
+      // D143 (additive, schema stays 8): {until, since, by, note} on a BACKBURNER row, else null;
+      // the times it has been parked; the day it came back (cleared by the next applied event).
+      backburner: o.backburner || null,
+      backburner_times: o.backburner_times || 0,
+      returned: o.returned || null,
     };
   };
 
@@ -2124,6 +2132,25 @@ function buildLeads({ withLeads, demoHold, demoUnit, service_queue }) {
       interest: 'SERVICE', machine: 'Their own Halstead T-320', value: null,
       contactHours: 6, next_action: 'Quote the annual PM', stageDays: 3, totalDays: 3 }),
 
+    // -- D143: one that came back off the backburner yesterday (the ↩ chip), fresh clock at its old stage.
+    mk({ lead: 'L1018', stage: 'QUOTED', customer: 'Stonegate Cold Storage', contact: 'Bea Lindqvist',
+      email: 'bea@stonegate.example', site: 'Waukesha WI 53186', source: 'PHONE', interest: 'SALE-NEW',
+      machine: 'Nordvale SC-1700', value: 21400, contactHours: 2, stageDays: 1, totalDays: 64,
+      returned: d(-1), backburner_times: 1, next_action: 'Call Bea — budget was due this month' }),
+
+    // -- D143: two parked leads. Off the board, the map and every open figure; the strip lists
+    //    them soonest first. The engine ships them after the OPEN rows, by `until`.
+    mk({ lead: 'L1016', stage: 'QUOTED', status: 'BACKBURNER', customer: 'Kettle Moraine Plastics', contact: 'Jo Paavola',
+      email: 'jo@kmplastics.example', site: 'West Bend WI 53095', source: 'WEB-FORM', interest: 'SALE-NEW',
+      machine: 'Nordvale SC-2400', value: 27600, contactHours: 4, stageDays: 9, totalDays: 30,
+      backburner: { until: d(18), since: d(-9), by: 'Kevin', note: 'New fiscal year starts next month — call then, they still want the 2400.' },
+      backburner_times: 1 }),
+    mk({ lead: 'L1017', stage: 'CONTACTED', status: 'BACKBURNER', customer: 'Pine Hollow Schools', contact: 'Arlo Dempsey',
+      phone: '715-555-0122', site: 'Wausau WI 54401', source: 'EMAIL', interest: 'RENTAL', machine: 'Walk-behind for summer cleaning',
+      value: 3900, assigned: 'Matt', contactHours: 30, stageDays: 20, totalDays: 41,
+      backburner: { until: d(75), since: d(-20), by: 'Matt', note: 'Summer project — they will know the dates after the board meets.' },
+      backburner_times: 2 }),
+
     // -- the win: stage INVOICED, status WON, closed inside this month.
     mk({ lead: 'L1010', stage: 'INVOICED', status: 'WON', customer: 'Lakeshore Bottling', contact: 'Erik Nyholm',
       phone: '920-555-0181', site: 'Sheboygan WI 53081', source: 'REFERRAL', interest: 'SALE-NEW',
@@ -2162,6 +2189,9 @@ function buildLeads({ withLeads, demoHold, demoUnit, service_queue }) {
   const lost = leads.filter((l) => l.status === 'LOST');
   const dead = leads.filter((l) => l.status === 'DEAD');
   const stale = leads.filter((l) => l.stale === 'red' || l.stale === 'yellow');
+  const parked = leads.filter((l) => l.status === 'BACKBURNER')   // D143, soonest first
+    .sort((a, b) => a.backburner.until.localeCompare(b.backburner.until));
+  const parkedBlock = { count: parked.length, next_until: parked.length ? parked[0].backburner.until : null };
   const sum = (list, key) => Math.round(list.reduce((n, l) => n + (l[key] || 0), 0) * 100) / 100;
   // Every stage an OPEN lead can sit in — i.e. all but INVOICED, which is a
   // stage a won deal passes through rather than a column. Derived, not sliced:
@@ -2181,6 +2211,7 @@ function buildLeads({ withLeads, demoHold, demoUnit, service_queue }) {
     lost_reasons: LEAD_LOST_REASONS,
     assignees: LEAD_ASSIGNEES,
     commission_rates: COMMISSION_RATES,
+    backburner: parkedBlock,   // D143 BB9
   };
 
   const contacted = leads.filter((l) => typeof l.hours_to_contact === 'number');
@@ -2198,6 +2229,7 @@ function buildLeads({ withLeads, demoHold, demoUnit, service_queue }) {
       committed_value: sum(committed, 'value'),
       committed_commission: sum(committed, 'potential_commission'),
       committed_count: committed.length,
+      backburner_value: sum(parked, 'value'),   // D143 BB9 — inside money, so service loses it with the rest
       this_month_won_value: sum(won, 'value'),
       this_month_commission: sum(won, 'potential_commission'),
       baseline: {
@@ -2229,6 +2261,7 @@ function buildLeads({ withLeads, demoHold, demoUnit, service_queue }) {
       leads: stale.map((l) => l.lead),
     },
     open: { count: open.length, by_stage: openByStage },
+    backburner: parkedBlock,   // D143 BB9 — counts, every role
   };
 
   // A group-by that mirrors what the engine publishes: counts, a win rate that

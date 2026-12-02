@@ -6029,4 +6029,133 @@ await check('T-19: a hostile stage cannot break out of the kanban column id; a h
   assert.ok(html.includes('Local') && !html.includes('<img'), 'the minutes are escaped');
 });
 
+/* ---- D143 — backburner (BB12) on the real app.js + the generated mock ---- */
+
+await check('D143 BB12b/f: parked leads are on no column and in no chip count; the strip lists them soonest first, folded by default', async () => {
+  const ui = app.__ui();
+  ui.showBackburner = false; ui.leadFilter = 'all';
+  let out = await leadsAs('sales');
+  const snap = app.__state().snapshot;
+  const parked = snap.leads.filter((l) => l.status === 'BACKBURNER');
+  assert.equal(parked.length, 2, 'the mock carries two parked leads');
+  for (const l of parked) assert.ok(!out.includes(`href="#/lead/${l.lead}"`), `${l.lead} off the board while the strip is folded`);
+  const allCount = /data-lead-filter="all">All<span class="c">(\d+)<\/span>/.exec(out);
+  assert.equal(Number(allCount[1]), snap.leads.filter((l) => l.status === 'OPEN').length, 'All counts OPEN leads only');
+  assert.ok(out.includes('data-bb-toggle="1"') && /Backburner <span class="count">2<\/span>/.test(out), 'the folded strip says how many');
+  ui.showBackburner = true;
+  out = await renderRoute('#/leads');
+  const order = parked.slice().sort((a, b) => a.backburner.until.localeCompare(b.backburner.until)).map((l) => l.lead);
+  const at = order.map((id) => out.indexOf(`href="#/lead/${id}"`));
+  assert.ok(at.every((i) => i > 0) && at[0] < at[1], `soonest first: ${order.join(', ')}`);
+  for (const l of parked) assert.equal([...out.matchAll(new RegExp(`href="#/lead/${l.lead}"`, 'g'))].length, 1, `${l.lead} drawn once, in the strip`);
+  assert.ok(out.indexOf('data-bb-toggle') < out.indexOf('data-closed-toggle'), 'the strip sits above Closed');
+  assert.ok(out.includes(parked[0].backburner.note) || out.includes(parked[1].backburner.note), 'the note rides on the row');
+  // Mine: Kevin's only · Stale: none
+  ui.leadFilter = 'mine';
+  out = await renderRoute('#/leads');
+  for (const l of parked) assert.equal(out.includes(`href="#/lead/${l.lead}"`), l.assigned === 'Kevin', `Mine: ${l.lead}`);
+  ui.leadFilter = 'stale';
+  out = await renderRoute('#/leads');
+  assert.ok(out.includes('Nothing parked under this filter.'));
+  ui.leadFilter = 'all'; ui.showBackburner = false;
+});
+
+await check('D143 BB12e: the scoreboard row — count, dollars and next date for sales; no dollar for a stripped service token', async () => {
+  const ui = app.__ui();
+  ui.showScore = true;
+  let out = await leadsAs('sales');
+  const snap = app.__state().snapshot;
+  const v = snap.scoreboard.money.backburner_value;
+  assert.equal(v, snap.leads.filter((l) => l.status === 'BACKBURNER').reduce((n, l) => n + l.value, 0), 'mock derives it from the rows');
+  const row = /<button type="button" class="sb-row sb-tap" data-bb-open="1">[\s\S]*?<\/button>/.exec(out);
+  assert.ok(row, 'a tappable Backburner row');
+  assert.ok(row[0].includes(`2 leads · $${v.toLocaleString('en-US')} · next back `), row[0]);
+  assert.ok(out.indexOf('data-bb-open') > out.indexOf('On the table'), 'under On the table');
+  out = await leadsAsStrippedService('#/leads', true);
+  const srow = /data-bb-open="1">[\s\S]*?<\/button>/.exec(out);
+  assert.ok(srow && srow[0].includes('2 leads · next back ') && !srow[0].includes('$'), 'service: the count and the date, no dollar');
+  ui.showScore = null;
+});
+
+await check('D143 BB12c: a parked lead page — banner, Bring back now · Change date · Lost or dead · Add a note; no stage picker, value, Quote, Revise or Out of territory', async () => {
+  const snap0 = (await leadsAs('sales', '#/leads'), app.__state().snapshot);
+  const p = snap0.leads.find((l) => l.status === 'BACKBURNER' && l.assigned === 'Kevin');
+  const out = await renderRoute(`#/lead/${p.lead}`);
+  assert.ok(out.includes('On the backburner until ') && out.includes(p.backburner.note) && out.includes(`(${p.backburner.by}, `), 'the banner');
+  assert.ok(out.includes('<span class="chip hold">Backburner</span>'), 'the status chip, not a red one');
+  for (const k of ['lead-wake', 'lead-redate', 'lead-close', 'lead-note']) assert.ok(out.includes(`data-sheet="${k}"`), k);
+  for (const k of ['data-lead-stage=', 'data-sheet="lead-value"', 'data-sheet="lead-next"', 'data-sheet="lead-assign"', 'data-sheet="lead-priority"',
+    'data-sheet="lead-park"', 'data-sheet="lead-decline"', 'data-sheet="lead-spam"', 'data-quote-fresh=', 'data-quote-revise=', '/quote"']) {
+    assert.ok(!out.includes(k), `not drawn: ${k}`);
+  }
+  const svc = await leadsAsStrippedService(`#/lead/${p.lead}`);
+  assert.ok(svc.includes('On the backburner until '), 'service reads the banner');
+  assert.ok(svc.includes('data-sheet="lead-note"'), 'and may add a note');
+  for (const k of ['lead-wake', 'lead-redate', 'lead-close']) assert.ok(!svc.includes(`data-sheet="${k}"`), `service: no ${k}`);
+  const comp = await leadsAs('sales', `#/lead/${p.lead}/quote`);
+  assert.ok(comp.includes('on the backburner — bring it back first'), 'the composer says why, before the round trip');
+});
+
+await check('D143 BB12a: the Backburner button only on CONTACTED / QUOTED / DEMO-DONE for sales/owner; the sheet holds the window, the chips and the note', async () => {
+  await leadsAs('sales', '#/leads');
+  const snap = app.__state().snapshot;
+  const openOf = (stage) => snap.leads.find((l) => l.status === 'OPEN' && l.stage === stage);
+  for (const stage of ['RECEIVED', 'CONTACTED', 'QUOTED', 'DEMO-SCHEDULED', 'PO-RECEIVED']) {
+    const l = openOf(stage);
+    if (!l) continue;
+    const out = await renderRoute(`#/lead/${l.lead}`);
+    assert.equal(out.includes('data-sheet="lead-park"'), ['CONTACTED', 'QUOTED', 'DEMO-DONE'].includes(stage), `${stage}`);
+  }
+  const q = openOf('QUOTED');
+  const ui = app.__ui();
+  ui.form = { kind: 'lead-park', id: q.lead, arg: null };
+  const out = await renderRoute(`#/lead/${q.lead}`);
+  const form = /<form class="write sheet" data-action="lead_close" data-id="[^"]+" data-mode="park">[\s\S]*?<\/form>/.exec(out);
+  assert.ok(form, 'the park sheet');
+  const f = form[0];
+  assert.ok(f.includes('name="outcome" value="BACKBURNER"'));
+  const today = (await import('../docs/dates.js')).todayCentral();
+  const { parkWindow } = await import('../docs/leads.js');
+  const w = parkWindow(today);
+  assert.ok(f.includes(`min="${w.min}"`) && f.includes(`max="${w.max}"`), 'tomorrow through +183');
+  assert.equal([...f.matchAll(/data-bb-chip="\d{4}-\d{2}-\d{2}"/g)].length, 4, '1 · 2 · 3 · 6 mo');
+  assert.ok(f.includes('What did they say?') && /name="note" required maxlength="500"/.test(f), 'the note, required');
+  assert.ok(f.includes('Park it'));
+  ui.form = null;
+  const svc = await leadsAsStrippedService(`#/lead/${q.lead}`);
+  assert.ok(!svc.includes('data-sheet="lead-park"'), 'service never parks');
+});
+
+await check('D143 BB12a/d: the pending copy, Undo, and the ↩ chip on a returned lead', async () => {
+  await leadsAs('sales', '#/leads');
+  const st = app.__state();
+  const q = st.snapshot.leads.find((l) => l.status === 'OPEN' && l.stage === 'QUOTED');
+  const ev = { id: 'evt-d143-park', ts: new Date().toISOString(), actor: 'Kevin', role: 'sales', action: 'lead_close', serial: null,
+    payload: { lead: q.lead, outcome: 'BACKBURNER', reason: null, note: 'call in Feb', until: '2027-02-15' } };
+  st.pending.push(ev);
+  try {
+    const out = await renderRoute(`#/lead/${q.lead}`);
+    assert.ok(out.includes('on the backburner until Feb 15 — off the board at the next run'), 'the pending copy');
+    assert.ok(out.includes('data-sheet="undo"'), 'Undo as on any pending event');
+  } finally { st.pending.splice(st.pending.indexOf(ev), 1); }
+  const back = st.snapshot.leads.find((l) => l.status === 'OPEN' && l.returned);
+  assert.ok(back, 'the mock carries a returned lead');
+  const board = await renderRoute('#/leads');
+  const card = new RegExp(`<a class="kan-card lead-card[^"]*" href="#/lead/${back.lead}">[\\s\\S]*?</a>`).exec(board);
+  assert.ok(card && card[0].includes('↩ back from backburner'), 'on its card');
+  assert.ok((await renderRoute(`#/lead/${back.lead}`)).includes('↩ back from backburner'), 'and its page');
+  const plain = st.snapshot.leads.find((l) => l.status === 'OPEN' && !l.returned);
+  assert.ok(!(await renderRoute(`#/lead/${plain.lead}`)).includes('↩ back from backburner'), 'nowhere else');
+});
+
+await check('D143: the empty mock (no parked lead, zeroed money) draws no strip and no scoreboard row', async () => {
+  window.location.href = 'http://localhost:8787/?mock=empty&role=sales';
+  window.location.search = '?mock=empty&role=sales';
+  await app.__refresh();
+  app.__ui().showScore = true;
+  const out = await renderRoute('#/leads');
+  assert.ok(!out.includes('data-bb-toggle') && !out.includes('data-bb-open'));
+  app.__ui().showScore = null;
+});
+
 console.log(`\n${passed} checks passed.`);

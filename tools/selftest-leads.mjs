@@ -17,7 +17,12 @@ import {
   sortLeads, filterLeads, chipCounts, boardColumns, closedLeads, leadById,
   canEditLead, canCloseLead, stageOptions, stageNeeds,
   delta, pctOr, statOr, leadForHold, isDemoHold,
+  isParked, canPark, PARK_STAGES, backburnerLeads, plusMonths, parkWindow, parkChips, parkDateProblem, backburnerLine,
+  LEAD_STATUSES, STATUS_LABEL,
 } from '../docs/leads.js';
+import { collect as mapCollect } from '../docs/map.js';
+import { reviseTarget, canDecline } from '../docs/composer.js';
+import { onTracker } from '../docs/customers.js';
 
 let passed = 0;
 const check = (name, fn) => { fn(); passed++; console.log(`  ok  ${name}`); };
@@ -339,6 +344,118 @@ check('isDemoHold reads the purpose, and is not fooled by the word in passing', 
   assert.equal(isDemoHold({ purpose: 'replacement, not a demo' }), false, 'a demo hold starts as one');
   assert.equal(isDemoHold({ purpose: null }), false);
   assert.equal(isDemoHold(null), false);
+});
+
+/* ---- D143 — backburner ------------------------------------------------------------------------------- */
+
+const BB = (o) => lead({ status: 'BACKBURNER', stale: null, ...o });
+const PARKED = [
+  BB({ lead: 'L20', stage: 'QUOTED', value: 5000, assigned: 'Kevin', backburner: { until: '2027-03-01', since: '2026-12-01', by: 'Kevin', note: 'March' } }),
+  BB({ lead: 'L21', stage: 'CONTACTED', value: 900, assigned: 'Matt', backburner: { until: '2027-01-15', since: '2026-12-01', by: 'Matt', note: 'Jan' } }),
+  // the belt: a parked row that (wrongly) still carries a stale flag stays off the Stale chip
+  BB({ lead: 'L22', stage: 'DEMO-DONE', assigned: 'Kevin', stale: 'red', backburner: { until: '2027-02-01', since: '2026-12-01', by: 'Kevin', note: 'Feb' } }),
+];
+const WITH_PARKED = FIXTURE.concat(PARKED);
+
+check('D143: BACKBURNER is a status with a caption; isParked reads it and nothing else', () => {
+  assert.ok(LEAD_STATUSES.includes('BACKBURNER'));
+  assert.equal(STATUS_LABEL.BACKBURNER, 'Backburner');
+  assert.equal(isParked(PARKED[0]), true);
+  for (const st of ['OPEN', 'WON', 'LOST', 'DEAD', 'SPAM']) assert.equal(isParked(lead({ lead: 'x', status: st })), false, st);
+  assert.equal(isParked(null), false);
+});
+
+check('D143 BB12f: a parked lead is on no column (WON included) — the board reads status OPEN, untouched', () => {
+  for (const filter of ['all', 'mine', 'stale']) {
+    const cols = boardColumns(WITH_PARKED, { filter, me: { name: 'Kevin' } });
+    const ids = cols.flatMap((c) => c.leads.map((l) => l.lead));
+    for (const p of PARKED) assert.ok(!ids.includes(p.lead), `${p.lead} off the ${filter} board`);
+    const without = boardColumns(FIXTURE, { filter, me: { name: 'Kevin' } }).flatMap((c) => c.leads.map((l) => l.lead));
+    assert.deepEqual(ids.sort(), without.sort(), `${filter}: the board is the board without them`);
+  }
+});
+
+check('D143 BB12f: chip counts (All / Mine / Stale) and the Closed strip do not count a parked lead', () => {
+  assert.deepEqual(chipCounts(WITH_PARKED, 'Kevin'), chipCounts(FIXTURE, 'Kevin'));
+  assert.deepEqual(chipCounts(WITH_PARKED, 'Matt'), chipCounts(FIXTURE, 'Matt'));
+  assert.equal(isStale(PARKED[2]), false, 'a parked row is never stale, whatever it carries');
+  assert.ok(!filterLeads(WITH_PARKED, 'stale').some(isParked), 'not under the Stale chip');
+  assert.deepEqual(closedLeads(WITH_PARKED).map((l) => l.lead), closedLeads(FIXTURE).map((l) => l.lead));
+});
+
+check('D143 BB12b: the strip — parked only, soonest `until` first, All / Mine apply, Stale shows none', () => {
+  assert.deepEqual(backburnerLeads(WITH_PARKED).map((l) => l.lead), ['L21', 'L22', 'L20']);
+  assert.deepEqual(backburnerLeads(WITH_PARKED, 'mine', 'Kevin').map((l) => l.lead), ['L22', 'L20']);
+  assert.deepEqual(backburnerLeads(WITH_PARKED, 'mine', 'Matt').map((l) => l.lead), ['L21']);
+  assert.deepEqual(backburnerLeads(WITH_PARKED, 'stale'), []);
+  assert.deepEqual(backburnerLeads(FIXTURE), []);
+  // BB6: a row with no date sorts first — the sweep brings it back on the next run
+  const noDate = BB({ lead: 'L23', backburner: { until: null } });
+  assert.equal(backburnerLeads(WITH_PARKED.concat(noDate))[0].lead, 'L23');
+});
+
+check('D143 BB12a: Backburner only for sales/owner on an OPEN lead in CONTACTED · QUOTED · DEMO-DONE', () => {
+  assert.deepEqual(PARK_STAGES, ['CONTACTED', 'QUOTED', 'DEMO-DONE']);
+  for (const stage of ['RECEIVED', 'CONTACTED', 'QUOTED', 'DEMO-SCHEDULED', 'DEMO-DONE', 'PO-RECEIVED']) {
+    const l = lead({ lead: 'L9', stage });
+    for (const role of ['owner', 'sales']) assert.equal(canPark(l, role), PARK_STAGES.includes(stage), `${role} ${stage}`);
+    for (const role of ['service', 'intake']) assert.equal(canPark(l, role), false, `${role} ${stage}`);
+  }
+  assert.equal(canPark(PARKED[0], 'owner'), false, 'already parked');
+  assert.equal(canPark(lead({ lead: 'L9', stage: 'QUOTED', status: 'LOST' }), 'owner'), false, 'closed');
+});
+
+check('D143 BB12a: the dates — tomorrow through +183; chips 1/2/3/6 mo, capped; months clamp to the month end', () => {
+  assert.deepEqual(parkWindow('2026-12-02'), { min: '2026-12-03', max: '2027-06-03' });
+  assert.deepEqual(parkWindow('2027-12-31'), { min: '2028-01-01', max: '2028-07-01' });   // leap day counted
+  assert.deepEqual(parkChips('2026-12-02').map((c) => [c.label, c.date]),
+    [['1 mo', '2027-01-02'], ['2 mo', '2027-02-02'], ['3 mo', '2027-03-02'], ['6 mo', '2027-06-02']]);
+  assert.equal(parkChips('2026-07-02')[3].date, '2027-01-01', 'Jul 2 + 6 mo = 184 days, capped at +183');
+  assert.equal(plusMonths('2027-01-31', 1), '2027-02-28');
+  assert.equal(plusMonths('2028-01-31', 1), '2028-02-29');
+  assert.equal(plusMonths('2026-11-30', 3), '2027-02-28');
+  assert.equal(plusMonths('nope', 1), null);
+  assert.equal(parkDateProblem('2026-12-02', '2026-12-02'), 'Pick a day after today.');
+  assert.equal(parkDateProblem('2026-12-03', '2026-12-02'), null);
+  assert.equal(parkDateProblem('2027-06-03', '2026-12-02'), null);
+  assert.equal(parkDateProblem('2027-06-04', '2026-12-02'), 'The date must be within six months.');
+  assert.equal(parkDateProblem('', '2026-12-02'), 'Pick the day it comes back.');
+  assert.equal(parkDateProblem('3/1/2027', '2026-12-02'), 'Pick the day it comes back.');
+});
+
+check('D143 BB12e: the scoreboard words — the dollar part only with money; nothing parked means no row', () => {
+  const fmt$ = (n) => `$${n.toLocaleString('en-US')}`;
+  const fmtD = (d) => `D(${d})`;
+  const sb = { backburner: { count: 6, next_until: '2027-02-15' } };
+  assert.equal(backburnerLine(sb, { backburner_value: 84200 }, fmt$, fmtD), '6 leads · $84,200 · next back D(2027-02-15)');
+  assert.equal(backburnerLine(sb, null, fmt$, fmtD), '6 leads · next back D(2027-02-15)', 'service: no money block, no dollar');
+  assert.equal(backburnerLine(sb, {}, fmt$, fmtD), '6 leads · next back D(2027-02-15)', 'absent value is not $0');
+  assert.equal(backburnerLine({ backburner: { count: 1, next_until: null } }, { backburner_value: 0 }, fmt$, fmtD), '1 lead · $0');
+  assert.equal(backburnerLine({ backburner: { count: 0, next_until: null } }, { backburner_value: 0 }, fmt$, fmtD), null);
+  assert.equal(backburnerLine({}, null, fmt$, fmtD), null, 'a pre-D143 scoreboard draws no row');
+});
+
+check('D143 BB12f: no map pin for a parked lead (map.js reads status OPEN, untouched)', () => {
+  const geo = { lat: 43.1, lng: -88.5, precision: 'street', in_wi: true };
+  const snap = { leads: [lead({ lead: 'L1', geo }), BB({ lead: 'L20', geo, backburner: { until: '2027-03-01' } })] };
+  const { pins, off } = mapCollect(snap);
+  assert.deepEqual(pins.filter((p) => p.kind === 'lead').map((p) => p.id), ['L1']);
+  assert.ok(!off.some((p) => p.id === 'L20'), 'not on the off-map list either');
+});
+
+check('D143 BB12c: no Revise and no Out of territory on a parked lead (composer.js reads status OPEN, untouched)', () => {
+  const tracked = { number: 'Q2001', status: 'SENT', pdf: '/q/' + 'a'.repeat(32) + '.pdf' };
+  const l = BB({ lead: 'L20', interest: 'RENTAL', quote: tracked, backburner: { until: '2027-03-01' } });
+  assert.equal(reviseTarget(l, [], 'sales'), null);
+  assert.equal(reviseTarget({ ...l, status: 'OPEN' }, [], 'sales'), 'Q2001', 'the same lead, open, would revise');
+  const summary = { lost_reasons: ['OUT-OF-AREA'] };
+  assert.equal(canDecline(l, 'sales', summary), false);
+  assert.equal(canDecline({ ...l, status: 'OPEN' }, 'sales', summary), true);
+});
+
+check('D143: the customer card lists OPEN leads only — a parked lead is not drawn there (customers.js untouched)', () => {
+  const snap = { leads: [lead({ lead: 'L1', customer: 'Acme Foods' }), BB({ lead: 'L20', customer: 'Acme Foods', backburner: { until: '2027-03-01' } })] };
+  assert.deepEqual(onTracker(snap, { name: 'Acme Foods' }).leads.map((l) => l.lead), ['L1']);
 });
 
 console.log(`\n${passed} checks passed.`);

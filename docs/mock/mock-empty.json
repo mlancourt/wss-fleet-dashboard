@@ -2,9 +2,9 @@
   "meta": {
     "schema_version": 8,
     "hours_required_from": "2027-01-01",
-    "generated_at": "2026-11-30T16:39:24.615Z",
-    "applied_through": "2026-11-30T16:39:24.615Z",
-    "run_id": "mock-empty-2026-11-30",
+    "generated_at": "2026-12-02T15:45:13.329Z",
+    "applied_through": "2026-12-02T15:45:13.329Z",
+    "run_id": "mock-empty-2026-12-02",
     "fleet_totals": {
       "units": 39
     },
@@ -71,7 +71,7 @@
       "readiness": "READY",
       "readiness_note": null,
       "hours": null,
-      "in_service": "2023-06-07",
+      "in_service": "2023-06-09",
       "ask": 8050,
       "rate_card": {
         "full_day": 375,
@@ -91,9 +91,9 @@
           "held_by": "Matt",
           "customer": "Dorsey Plastics",
           "purpose": "quote hold",
-          "start": "2026-12-06",
-          "end": "2026-12-06",
-          "created": "2026-11-28",
+          "start": "2026-12-08",
+          "end": "2026-12-08",
+          "created": "2026-11-30",
           "status": "future"
         },
         {
@@ -101,9 +101,9 @@
           "held_by": "Matt",
           "customer": "Harborview Foods",
           "purpose": "quote hold",
-          "start": "2026-12-08",
-          "end": "2026-12-10",
-          "created": "2026-11-28",
+          "start": "2026-12-10",
+          "end": "2026-12-12",
+          "created": "2026-11-30",
           "status": "future"
         }
       ],
@@ -114,7 +114,7 @@
           "name": "Unit-900107-20261101-0915.jpg",
           "kind": "PHOTO",
           "bytes": 191100,
-          "added": "2026-11-29",
+          "added": "2026-12-01",
           "crew": true
         },
         {
@@ -122,7 +122,7 @@
           "name": "Unit-900107-20261102-0915.jpg",
           "kind": "PHOTO",
           "bytes": 200200,
-          "added": "2026-11-28",
+          "added": "2026-11-30",
           "crew": true
         }
       ],
@@ -133,7 +133,7 @@
         "photos": 2
       },
       "pending_agreement": null,
-      "readiness_since": "2026-11-01",
+      "readiness_since": "2026-11-03",
       "readiness_age_days": 29,
       "work_order": null,
       "wo_parts_open": 0,
@@ -153,7 +153,7 @@
       "readiness": "READY",
       "readiness_note": null,
       "hours": null,
-      "in_service": "2024-12-21",
+      "in_service": "2024-12-23",
       "ask": 12700,
       "rate_card": {
         "full_day": 240,
@@ -173,9 +173,9 @@
           "held_by": "Kevin",
           "customer": "Cedar Ridge Foods",
           "purpose": "DEMO — customer site",
-          "start": "2026-12-03",
-          "end": "2026-12-03",
-          "created": "2026-11-28",
+          "start": "2026-12-05",
+          "end": "2026-12-05",
+          "created": "2026-11-30",
           "status": "future"
         }
       ],
@@ -188,7 +188,7 @@
         "photos": 0
       },
       "pending_agreement": null,
-      "readiness_since": "2026-09-22",
+      "readiness_since": "2026-09-24",
       "readiness_age_days": 69,
       "work_order": null,
       "wo_parts_open": 0,
@@ -208,7 +208,7 @@
       "readiness": "READY",
       "readiness_note": null,
       "hours": null,
-      "in_service": "2025-08-06",
+      "in_service": "2025-08-08",
       "ask": 19300,
       "rate_card": {
         "full_day": 585,
@@ -233,9 +233,9 @@
           "held_by": "Matt",
           "customer": "Harborview Foods",
           "purpose": "replacement for down unit",
-          "start": "2026-12-12",
-          "end": "2026-12-12",
-          "created": "2026-11-28",
+          "start": "2026-12-14",
+          "end": "2026-12-14",
+          "created": "2026-11-30",
           "status": "future"
         },
         {
@@ -243,9 +243,9 @@
           "held_by": "Matt",
           "customer": "Summit Fabrication",
           "purpose": "trade-show loaner",
-          "start": "2026-12-20",
-          "end": "2026-12-22",
-          "created": "2026-11-28",
+          "start": "2026-12-22",
+          "end": "2026-12-24",
+          "created": "2026-11-30",
           "status": "future"
         }
       ],
@@ -256,7 +256,7 @@
           "name": "Unit-900121-20261103-0915.jpg",
           "kind": "PHOTO",
           "bytes": 209300,
-          "added": "2026-11-27",
+          "added": "2026-11-29",
           "crew": true
         }
       ],
@@ -267,7 +267,7 @@
         "photos": 1
       },
       "pending_agreement": null,
-      "readiness_since": "2026-09-08",
+      "readiness_since": "2026-09-10",
       "readiness_age_days": 83,
       "work_order": null,
       "wo_parts_open": 0,
@@ -287,7 +287,7 @@
       "readiness": "READY",
       "readiness_note": null,
       "hours": null,
-      "in_service": "2023-12-29",
+      "in_service": "2023-12-31",
       "ask": 9050,
       "rate_card": {
         "full_day": 305,
@@ -311,7 +311,7 @@
       "docs": [],
       "listing": null,
       "pending_agreement": null,
-      "readiness_since": "2026-10-07",
+      "readiness_since": "2026-10-09",
       "readiness_age_days": 54,
       "work_order": null,
       "wo_parts_open": 0,
@@ -331,7 +331,7 @@
       "readiness": "READY",
       "readiness_note": null,
       "hours": null,
-      "in_service": "2025-08-27",
+      "in_service": "2025-08-29",
       "ask": 22550,
       "rate_card": {
         "full_day": 440,
@@ -350,7 +350,7 @@
       "docs": [],
       "listing": null,
       "pending_agreement": null,
-      "readiness_since": "2026-11-04",
+      "readiness_since": "2026-11-06",
       "readiness_age_days": 26,
       "work_order": null,
       "wo_parts_open": 0,
@@ -370,7 +370,7 @@
       "readiness": "READY",
       "readiness_note": null,
       "hours": null,
-      "in_service": "2024-06-02",
+      "in_service": "2024-06-04",
       "ask": 4450,
       "rate_card": {
         "full_day": 545,
@@ -389,7 +389,7 @@
       "docs": [],
       "listing": null,
       "pending_agreement": null,
-      "readiness_since": "2026-09-16",
+      "readiness_since": "2026-09-18",
       "readiness_age_days": 75,
       "work_order": null,
       "wo_parts_open": 0,
@@ -409,7 +409,7 @@
       "readiness": "READY",
       "readiness_note": null,
       "hours": null,
-      "in_service": "2023-06-21",
+      "in_service": "2023-06-23",
       "ask": 3550,
       "rate_card": {
         "full_day": 420,
@@ -433,7 +433,7 @@
       "docs": [],
       "listing": null,
       "pending_agreement": null,
-      "readiness_since": "2026-09-23",
+      "readiness_since": "2026-09-25",
       "readiness_age_days": 68,
       "work_order": null,
       "wo_parts_open": 0,
@@ -453,7 +453,7 @@
       "readiness": "READY",
       "readiness_note": null,
       "hours": null,
-      "in_service": "2023-08-10",
+      "in_service": "2023-08-12",
       "ask": 7700,
       "rate_card": {
         "full_day": 445,
@@ -477,7 +477,7 @@
       "docs": [],
       "listing": null,
       "pending_agreement": null,
-      "readiness_since": "2026-09-03",
+      "readiness_since": "2026-09-05",
       "readiness_age_days": 88,
       "work_order": null,
       "wo_parts_open": 0,
@@ -497,7 +497,7 @@
       "readiness": "READY",
       "readiness_note": null,
       "hours": null,
-      "in_service": "2023-03-29",
+      "in_service": "2023-03-31",
       "ask": 3150,
       "rate_card": {
         "full_day": 405,
@@ -517,9 +517,9 @@
           "held_by": "Kevin",
           "customer": "Ironwood Packaging",
           "purpose": "trade-show loaner",
-          "start": "2026-11-29",
-          "end": "2026-12-03",
-          "created": "2026-11-27",
+          "start": "2026-12-01",
+          "end": "2026-12-05",
+          "created": "2026-11-29",
           "status": "current"
         }
       ],
@@ -527,7 +527,7 @@
       "docs": [],
       "listing": null,
       "pending_agreement": null,
-      "readiness_since": "2026-09-17",
+      "readiness_since": "2026-09-19",
       "readiness_age_days": 74,
       "work_order": null,
       "wo_parts_open": 0,
@@ -547,7 +547,7 @@
       "readiness": "READY",
       "readiness_note": null,
       "hours": null,
-      "in_service": "2024-10-23",
+      "in_service": "2024-10-25",
       "ask": 7250,
       "rate_card": {
         "full_day": 560,
@@ -566,7 +566,7 @@
       "docs": [],
       "listing": null,
       "pending_agreement": null,
-      "readiness_since": "2026-10-14",
+      "readiness_since": "2026-10-16",
       "readiness_age_days": 47,
       "work_order": null,
       "wo_parts_open": 0,
@@ -586,7 +586,7 @@
       "readiness": "READY",
       "readiness_note": null,
       "hours": null,
-      "in_service": "2023-07-21",
+      "in_service": "2023-07-23",
       "ask": 12600,
       "rate_card": {
         "full_day": 400,
@@ -610,7 +610,7 @@
       "docs": [],
       "listing": null,
       "pending_agreement": null,
-      "readiness_since": "2026-09-13",
+      "readiness_since": "2026-09-15",
       "readiness_age_days": 78,
       "work_order": null,
       "wo_parts_open": 0,
@@ -630,7 +630,7 @@
       "readiness": "READY",
       "readiness_note": null,
       "hours": null,
-      "in_service": "2025-10-06",
+      "in_service": "2025-10-08",
       "ask": 8150,
       "rate_card": {
         "full_day": 595,
@@ -654,7 +654,7 @@
       "docs": [],
       "listing": null,
       "pending_agreement": null,
-      "readiness_since": "2026-09-07",
+      "readiness_since": "2026-09-09",
       "readiness_age_days": 84,
       "work_order": null,
       "wo_parts_open": 0,
@@ -674,7 +674,7 @@
       "readiness": "READY",
       "readiness_note": null,
       "hours": null,
-      "in_service": "2024-11-01",
+      "in_service": "2024-11-03",
       "ask": 7450,
       "rate_card": {
         "full_day": 275,
@@ -694,9 +694,9 @@
           "held_by": "Matt",
           "customer": "Juniper Metalworks",
           "purpose": "bad dates",
-          "start": "2026-12-05",
-          "end": "2026-12-03",
-          "created": "2026-11-28",
+          "start": "2026-12-07",
+          "end": "2026-12-05",
+          "created": "2026-11-30",
           "status": "malformed"
         }
       ],
@@ -704,7 +704,7 @@
       "docs": [],
       "listing": null,
       "pending_agreement": null,
-      "readiness_since": "2026-11-12",
+      "readiness_since": "2026-11-14",
       "readiness_age_days": 18,
       "work_order": null,
       "wo_parts_open": 0,
@@ -724,7 +724,7 @@
       "readiness": "READY",
       "readiness_note": null,
       "hours": null,
-      "in_service": "2025-03-08",
+      "in_service": "2025-03-10",
       "ask": 9800,
       "rate_card": {
         "full_day": 285,
@@ -744,9 +744,9 @@
           "held_by": "Kevin",
           "customer": "Evergreen Distribution",
           "purpose": "DEMO — Ixonia",
-          "start": "2026-11-21",
-          "end": "2026-11-27",
-          "created": "2026-11-19",
+          "start": "2026-11-23",
+          "end": "2026-11-29",
+          "created": "2026-11-21",
           "status": "expired"
         }
       ],
@@ -754,7 +754,7 @@
       "docs": [],
       "listing": null,
       "pending_agreement": null,
-      "readiness_since": "2026-11-19",
+      "readiness_since": "2026-11-21",
       "readiness_age_days": 11,
       "work_order": null,
       "wo_parts_open": 0,
@@ -774,7 +774,7 @@
       "readiness": "READY",
       "readiness_note": null,
       "hours": null,
-      "in_service": "2024-12-31",
+      "in_service": "2025-01-02",
       "ask": 9750,
       "rate_card": {
         "full_day": 180,
@@ -793,7 +793,7 @@
       "docs": [],
       "listing": null,
       "pending_agreement": null,
-      "readiness_since": "2026-11-16",
+      "readiness_since": "2026-11-18",
       "readiness_age_days": 14,
       "work_order": null,
       "wo_parts_open": 0,
@@ -813,7 +813,7 @@
       "readiness": "READY",
       "readiness_note": null,
       "hours": null,
-      "in_service": "2026-01-19",
+      "in_service": "2026-01-21",
       "ask": 6250,
       "rate_card": {
         "full_day": 150,
@@ -837,7 +837,7 @@
       "docs": [],
       "listing": null,
       "pending_agreement": null,
-      "readiness_since": "2026-09-23",
+      "readiness_since": "2026-09-25",
       "readiness_age_days": 68,
       "work_order": null,
       "wo_parts_open": 0,
@@ -857,7 +857,7 @@
       "readiness": "READY",
       "readiness_note": null,
       "hours": null,
-      "in_service": "2022-10-02",
+      "in_service": "2022-10-04",
       "ask": 10150,
       "rate_card": {
         "full_day": 265,
@@ -881,7 +881,7 @@
       "docs": [],
       "listing": null,
       "pending_agreement": null,
-      "readiness_since": "2026-10-08",
+      "readiness_since": "2026-10-10",
       "readiness_age_days": 53,
       "work_order": null,
       "wo_parts_open": 0,
@@ -901,7 +901,7 @@
       "readiness": "READY",
       "readiness_note": null,
       "hours": null,
-      "in_service": "2025-05-07",
+      "in_service": "2025-05-09",
       "ask": 19150,
       "rate_card": {
         "full_day": 430,
@@ -920,7 +920,7 @@
       "docs": [],
       "listing": null,
       "pending_agreement": null,
-      "readiness_since": "2026-10-23",
+      "readiness_since": "2026-10-25",
       "readiness_age_days": 38,
       "work_order": null,
       "wo_parts_open": 0,
@@ -940,7 +940,7 @@
       "readiness": "READY",
       "readiness_note": null,
       "hours": null,
-      "in_service": "2023-01-15",
+      "in_service": "2023-01-17",
       "ask": 5700,
       "rate_card": {
         "full_day": 490,
@@ -959,7 +959,7 @@
       "docs": [],
       "listing": null,
       "pending_agreement": null,
-      "readiness_since": "2026-10-05",
+      "readiness_since": "2026-10-07",
       "readiness_age_days": 56,
       "work_order": null,
       "wo_parts_open": 0,
@@ -979,7 +979,7 @@
       "readiness": "READY",
       "readiness_note": null,
       "hours": null,
-      "in_service": "2024-02-20",
+      "in_service": "2024-02-22",
       "ask": 17350,
       "rate_card": {
         "full_day": 250,
@@ -1003,7 +1003,7 @@
       "docs": [],
       "listing": null,
       "pending_agreement": null,
-      "readiness_since": "2026-11-16",
+      "readiness_since": "2026-11-18",
       "readiness_age_days": 14,
       "work_order": null,
       "wo_parts_open": 0,
@@ -1023,7 +1023,7 @@
       "readiness": "READY",
       "readiness_note": null,
       "hours": null,
-      "in_service": "2023-08-21",
+      "in_service": "2023-08-23",
       "ask": 4850,
       "rate_card": {
         "full_day": 215,
@@ -1047,7 +1047,7 @@
       "docs": [],
       "listing": null,
       "pending_agreement": null,
-      "readiness_since": "2026-09-25",
+      "readiness_since": "2026-09-27",
       "readiness_age_days": 66,
       "work_order": null,
       "wo_parts_open": 0,
@@ -1067,7 +1067,7 @@
       "readiness": "READY",
       "readiness_note": null,
       "hours": null,
-      "in_service": "2023-12-23",
+      "in_service": "2023-12-25",
       "ask": 4850,
       "rate_card": {
         "full_day": 530,
@@ -1091,7 +1091,7 @@
       "docs": [],
       "listing": null,
       "pending_agreement": null,
-      "readiness_since": "2026-11-16",
+      "readiness_since": "2026-11-18",
       "readiness_age_days": 14,
       "work_order": null,
       "wo_parts_open": 0,
@@ -1111,7 +1111,7 @@
       "readiness": "READY",
       "readiness_note": null,
       "hours": null,
-      "in_service": "2026-01-20",
+      "in_service": "2026-01-22",
       "ask": 9650,
       "rate_card": {
         "full_day": 565,
@@ -1135,7 +1135,7 @@
       "docs": [],
       "listing": null,
       "pending_agreement": null,
-      "readiness_since": "2026-09-25",
+      "readiness_since": "2026-09-27",
       "readiness_age_days": 66,
       "work_order": null,
       "wo_parts_open": 0,
@@ -1155,7 +1155,7 @@
       "readiness": "READY",
       "readiness_note": null,
       "hours": null,
-      "in_service": "2023-11-13",
+      "in_service": "2023-11-15",
       "ask": 19200,
       "rate_card": {
         "full_day": 215,
@@ -1174,7 +1174,7 @@
       "docs": [],
       "listing": null,
       "pending_agreement": null,
-      "readiness_since": "2026-11-05",
+      "readiness_since": "2026-11-07",
       "readiness_age_days": 25,
       "work_order": null,
       "wo_parts_open": 0,
@@ -1194,7 +1194,7 @@
       "readiness": "READY",
       "readiness_note": null,
       "hours": null,
-      "in_service": "2025-11-19",
+      "in_service": "2025-11-21",
       "ask": 8300,
       "rate_card": {
         "full_day": 210,
@@ -1218,7 +1218,7 @@
       "docs": [],
       "listing": null,
       "pending_agreement": null,
-      "readiness_since": "2026-09-12",
+      "readiness_since": "2026-09-14",
       "readiness_age_days": 79,
       "work_order": null,
       "wo_parts_open": 0,
@@ -1238,7 +1238,7 @@
       "readiness": "READY",
       "readiness_note": null,
       "hours": null,
-      "in_service": "2023-11-16",
+      "in_service": "2023-11-18",
       "ask": 10100,
       "rate_card": {
         "full_day": 165,
@@ -1257,7 +1257,7 @@
       "docs": [],
       "listing": null,
       "pending_agreement": null,
-      "readiness_since": "2026-09-16",
+      "readiness_since": "2026-09-18",
       "readiness_age_days": 75,
       "work_order": null,
       "wo_parts_open": 0,
@@ -1277,7 +1277,7 @@
       "readiness": "DOWN",
       "readiness_note": "awaiting pump assembly",
       "hours": null,
-      "in_service": "2025-01-14",
+      "in_service": "2025-01-16",
       "ask": 12250,
       "rate_card": {
         "full_day": 355,
@@ -1296,7 +1296,7 @@
       "docs": [],
       "listing": null,
       "pending_agreement": null,
-      "readiness_since": "2026-11-11",
+      "readiness_since": "2026-11-13",
       "readiness_age_days": 19,
       "work_order": null,
       "wo_parts_open": 0,
@@ -1316,7 +1316,7 @@
       "readiness": "READY",
       "readiness_note": null,
       "hours": null,
-      "in_service": "2023-01-18",
+      "in_service": "2023-01-20",
       "ask": 5850,
       "rate_card": {
         "full_day": 240,
@@ -1340,7 +1340,7 @@
       "docs": [],
       "listing": null,
       "pending_agreement": null,
-      "readiness_since": "2026-10-15",
+      "readiness_since": "2026-10-17",
       "readiness_age_days": 46,
       "work_order": null,
       "wo_parts_open": 0,
@@ -1360,7 +1360,7 @@
       "readiness": "READY",
       "readiness_note": null,
       "hours": null,
-      "in_service": "2025-12-13",
+      "in_service": "2025-12-15",
       "ask": 4600,
       "rate_card": {
         "full_day": 305,
@@ -1384,7 +1384,7 @@
       "docs": [],
       "listing": null,
       "pending_agreement": null,
-      "readiness_since": "2026-09-03",
+      "readiness_since": "2026-09-05",
       "readiness_age_days": 88,
       "work_order": null,
       "wo_parts_open": 0,
@@ -1404,7 +1404,7 @@
       "readiness": "READY",
       "readiness_note": null,
       "hours": null,
-      "in_service": "2024-02-13",
+      "in_service": "2024-02-15",
       "ask": 6700,
       "rate_card": {
         "full_day": 520,
@@ -1428,7 +1428,7 @@
       "docs": [],
       "listing": null,
       "pending_agreement": null,
-      "readiness_since": "2026-10-01",
+      "readiness_since": "2026-10-03",
       "readiness_age_days": 60,
       "work_order": null,
       "wo_parts_open": 0,
@@ -1448,7 +1448,7 @@
       "readiness": "READY",
       "readiness_note": null,
       "hours": null,
-      "in_service": "2025-01-12",
+      "in_service": "2025-01-14",
       "ask": 23750,
       "rate_card": {
         "full_day": 155,
@@ -1467,7 +1467,7 @@
       "docs": [],
       "listing": null,
       "pending_agreement": null,
-      "readiness_since": "2026-09-15",
+      "readiness_since": "2026-09-17",
       "readiness_age_days": 76,
       "work_order": null,
       "wo_parts_open": 0,
@@ -1487,7 +1487,7 @@
       "readiness": "READY",
       "readiness_note": null,
       "hours": null,
-      "in_service": "2024-08-14",
+      "in_service": "2024-08-16",
       "ask": 7700,
       "rate_card": {
         "full_day": 545,
@@ -1511,7 +1511,7 @@
       "docs": [],
       "listing": null,
       "pending_agreement": null,
-      "readiness_since": "2026-09-02",
+      "readiness_since": "2026-09-04",
       "readiness_age_days": 89,
       "work_order": null,
       "wo_parts_open": 0,
@@ -1531,7 +1531,7 @@
       "readiness": "READY",
       "readiness_note": null,
       "hours": null,
-      "in_service": "2023-12-31",
+      "in_service": "2024-01-02",
       "ask": 10000,
       "rate_card": {
         "full_day": 195,
@@ -1555,7 +1555,7 @@
       "docs": [],
       "listing": null,
       "pending_agreement": null,
-      "readiness_since": "2026-11-20",
+      "readiness_since": "2026-11-22",
       "readiness_age_days": 10,
       "work_order": null,
       "wo_parts_open": 0,
@@ -1575,7 +1575,7 @@
       "readiness": "READY",
       "readiness_note": null,
       "hours": null,
-      "in_service": "2023-06-16",
+      "in_service": "2023-06-18",
       "ask": 12750,
       "rate_card": {
         "full_day": 195,
@@ -1599,7 +1599,7 @@
       "docs": [],
       "listing": null,
       "pending_agreement": null,
-      "readiness_since": "2026-11-24",
+      "readiness_since": "2026-11-26",
       "readiness_age_days": 6,
       "work_order": null,
       "wo_parts_open": 0,
@@ -1619,7 +1619,7 @@
       "readiness": "READY",
       "readiness_note": null,
       "hours": null,
-      "in_service": "2023-03-16",
+      "in_service": "2023-03-18",
       "ask": 16650,
       "rate_card": {
         "full_day": 415,
@@ -1639,9 +1639,9 @@
           "held_by": "Kevin",
           "customer": "Fairmont Dairy",
           "purpose": "replacement for down unit",
-          "start": "2026-11-30",
-          "end": "2026-11-30",
-          "created": "2026-11-28",
+          "start": "2026-12-02",
+          "end": "2026-12-02",
+          "created": "2026-11-30",
           "status": "current"
         },
         {
@@ -1649,9 +1649,9 @@
           "held_by": "Kevin",
           "customer": "Granite Peak Warehouse",
           "purpose": "DEMO — Ixonia",
-          "start": "2026-12-04",
-          "end": "2026-12-04",
-          "created": "2026-11-28",
+          "start": "2026-12-06",
+          "end": "2026-12-06",
+          "created": "2026-11-30",
           "status": "future"
         },
         {
@@ -1659,9 +1659,9 @@
           "held_by": "Matt",
           "customer": "Dorsey Plastics",
           "purpose": "quote hold",
-          "start": "2026-12-07",
-          "end": "2026-12-09",
-          "created": "2026-11-28",
+          "start": "2026-12-09",
+          "end": "2026-12-11",
+          "created": "2026-11-30",
           "status": "future"
         },
         {
@@ -1669,9 +1669,9 @@
           "held_by": "Kevin",
           "customer": "Harborview Foods",
           "purpose": "DEMO — Ixonia",
-          "start": "2026-12-14",
-          "end": "2026-12-14",
-          "created": "2026-11-28",
+          "start": "2026-12-16",
+          "end": "2026-12-16",
+          "created": "2026-11-30",
           "status": "future"
         }
       ],
@@ -1679,7 +1679,7 @@
       "docs": [],
       "listing": null,
       "pending_agreement": null,
-      "readiness_since": "2026-11-22",
+      "readiness_since": "2026-11-24",
       "readiness_age_days": 8,
       "work_order": null,
       "wo_parts_open": 0,
@@ -1699,7 +1699,7 @@
       "readiness": "READY",
       "readiness_note": null,
       "hours": null,
-      "in_service": "2023-06-20",
+      "in_service": "2023-06-22",
       "ask": 2700,
       "rate_card": {
         "full_day": 280,
@@ -1718,7 +1718,7 @@
       "docs": [],
       "listing": null,
       "pending_agreement": null,
-      "readiness_since": "2026-10-03",
+      "readiness_since": "2026-10-05",
       "readiness_age_days": 58,
       "work_order": null,
       "wo_parts_open": 0,
@@ -1738,7 +1738,7 @@
       "readiness": "READY",
       "readiness_note": null,
       "hours": null,
-      "in_service": "2025-05-14",
+      "in_service": "2025-05-16",
       "ask": 10200,
       "rate_card": {
         "full_day": 210,
@@ -1762,7 +1762,7 @@
       "docs": [],
       "listing": null,
       "pending_agreement": null,
-      "readiness_since": "2026-10-17",
+      "readiness_since": "2026-10-19",
       "readiness_age_days": 44,
       "work_order": null,
       "wo_parts_open": 0,
@@ -1782,7 +1782,7 @@
       "readiness": "READY",
       "readiness_note": null,
       "hours": null,
-      "in_service": "2025-02-10",
+      "in_service": "2025-02-12",
       "ask": 24000,
       "rate_card": {
         "full_day": 510,
@@ -1806,7 +1806,7 @@
       "docs": [],
       "listing": null,
       "pending_agreement": null,
-      "readiness_since": "2026-10-24",
+      "readiness_since": "2026-10-26",
       "readiness_age_days": 37,
       "work_order": null,
       "wo_parts_open": 0,
@@ -1826,7 +1826,7 @@
       "readiness": "NEEDS-PREP",
       "readiness_note": "brush worn, swap before ship",
       "hours": null,
-      "in_service": "2023-08-05",
+      "in_service": "2023-08-07",
       "ask": 9150,
       "rate_card": {
         "full_day": 200,
@@ -1845,7 +1845,7 @@
       "docs": [],
       "listing": null,
       "pending_agreement": null,
-      "readiness_since": "2026-09-03",
+      "readiness_since": "2026-09-05",
       "readiness_age_days": 88,
       "work_order": null,
       "wo_parts_open": 0,
@@ -1863,10 +1863,10 @@
       "cycle_rate": 1625,
       "cycles_billed": 2,
       "cycles_max": null,
-      "last_invoiced_period_start": "2026-10-19",
-      "last_invoiced_period_end": "2026-11-15",
+      "last_invoiced_period_start": "2026-10-21",
+      "last_invoiced_period_end": "2026-11-17",
       "last_invoice": "R4103-2",
-      "next_due": "2026-12-13",
+      "next_due": "2026-12-15",
       "job_site": "820 Commerce Pkwy, Ixonia WI",
       "customer_po": "PO-26297",
       "alerts": [],
@@ -1883,7 +1883,7 @@
       "out_move": "DELIVER",
       "in_date": null,
       "in_move": "PICKUP",
-      "on_rent_since": "2026-05-06",
+      "on_rent_since": "2026-05-08",
       "days_on_rent": 208,
       "off_rent": null,
       "delivery": null
@@ -1896,10 +1896,10 @@
       "cycle_rate": 1575,
       "cycles_billed": 2,
       "cycles_max": 4,
-      "last_invoiced_period_start": "2026-10-20",
-      "last_invoiced_period_end": "2026-11-16",
+      "last_invoiced_period_start": "2026-10-22",
+      "last_invoiced_period_end": "2026-11-18",
       "last_invoice": "R4106-2",
-      "next_due": "2026-12-14",
+      "next_due": "2026-12-16",
       "job_site": "910 Foundry Rd, Watertown WI",
       "customer_po": null,
       "alerts": [],
@@ -1916,7 +1916,7 @@
       "out_move": "DELIVER",
       "in_date": null,
       "in_move": "PICKUP",
-      "on_rent_since": "2026-03-16",
+      "on_rent_since": "2026-03-18",
       "days_on_rent": 259,
       "off_rent": null,
       "delivery": null
@@ -1929,10 +1929,10 @@
       "cycle_rate": 650,
       "cycles_billed": 8,
       "cycles_max": null,
-      "last_invoiced_period_start": "2026-10-27",
-      "last_invoiced_period_end": "2026-11-23",
+      "last_invoiced_period_start": "2026-10-29",
+      "last_invoiced_period_end": "2026-11-25",
       "last_invoice": "R4109-8.1",
-      "next_due": "2026-12-21",
+      "next_due": "2026-12-23",
       "job_site": "820 Commerce Pkwy, Ixonia WI",
       "customer_po": null,
       "alerts": [
@@ -1951,7 +1951,7 @@
       "out_move": "DELIVER",
       "in_date": null,
       "in_move": "PICKUP",
-      "on_rent_since": "2026-11-05",
+      "on_rent_since": "2026-11-07",
       "days_on_rent": 25,
       "off_rent": null,
       "delivery": null
@@ -1964,8 +1964,8 @@
       "cycle_rate": 1725,
       "cycles_billed": 7,
       "cycles_max": 1,
-      "last_invoiced_period_start": "2026-10-28",
-      "last_invoiced_period_end": "2026-11-24",
+      "last_invoiced_period_start": "2026-10-30",
+      "last_invoiced_period_end": "2026-11-26",
       "last_invoice": "R4112-7",
       "next_due": null,
       "job_site": "1201 Riverside Blvd, Beloit WI",
@@ -1981,7 +1981,7 @@
       "out_move": "DELIVER",
       "in_date": null,
       "in_move": "PICKUP",
-      "on_rent_since": "2026-09-19",
+      "on_rent_since": "2026-09-21",
       "days_on_rent": 72,
       "off_rent": null,
       "delivery": null
@@ -1994,10 +1994,10 @@
       "cycle_rate": 725,
       "cycles_billed": 8,
       "cycles_max": 11,
-      "last_invoiced_period_start": "2026-11-01",
-      "last_invoiced_period_end": "2026-11-28",
+      "last_invoiced_period_start": "2026-11-03",
+      "last_invoiced_period_end": "2026-11-30",
       "last_invoice": "R4115-8",
-      "next_due": "2026-12-26",
+      "next_due": "2026-12-28",
       "job_site": "820 Commerce Pkwy, Waukesha WI",
       "customer_po": "PO-95881",
       "alerts": [],
@@ -2014,7 +2014,7 @@
       "out_move": "DELIVER",
       "in_date": null,
       "in_move": "PICKUP",
-      "on_rent_since": "2026-06-15",
+      "on_rent_since": "2026-06-17",
       "days_on_rent": 168,
       "off_rent": null,
       "delivery": null
@@ -2027,10 +2027,10 @@
       "cycle_rate": 1325,
       "cycles_billed": 7,
       "cycles_max": null,
-      "last_invoiced_period_start": "2026-10-22",
-      "last_invoiced_period_end": "2026-11-18",
+      "last_invoiced_period_start": "2026-10-24",
+      "last_invoiced_period_end": "2026-11-20",
       "last_invoice": "519665",
-      "next_due": "2026-12-16",
+      "next_due": "2026-12-18",
       "job_site": "W229 N1433 Westwood Dr, Sun Prairie WI",
       "customer_po": null,
       "alerts": [],
@@ -2047,7 +2047,7 @@
       "out_move": "DELIVER",
       "in_date": null,
       "in_move": "PICKUP",
-      "on_rent_since": "2026-02-04",
+      "on_rent_since": "2026-02-06",
       "days_on_rent": 299,
       "off_rent": null,
       "delivery": null
@@ -2060,10 +2060,10 @@
       "cycle_rate": 1525,
       "cycles_billed": 8,
       "cycles_max": null,
-      "last_invoiced_period_start": "2026-10-17",
-      "last_invoiced_period_end": "2026-11-13",
+      "last_invoiced_period_start": "2026-10-19",
+      "last_invoiced_period_end": "2026-11-15",
       "last_invoice": "R4121-8",
-      "next_due": "2026-12-11",
+      "next_due": "2026-12-13",
       "job_site": "820 Commerce Pkwy, Beloit WI",
       "customer_po": null,
       "alerts": [],
@@ -2080,7 +2080,7 @@
       "out_move": "DELIVER",
       "in_date": null,
       "in_move": "PICKUP",
-      "on_rent_since": "2026-09-16",
+      "on_rent_since": "2026-09-18",
       "days_on_rent": 75,
       "off_rent": null,
       "delivery": null
@@ -2093,10 +2093,10 @@
       "cycle_rate": 1775,
       "cycles_billed": 2,
       "cycles_max": 1,
-      "last_invoiced_period_start": "2026-10-15",
-      "last_invoiced_period_end": "2026-11-11",
+      "last_invoiced_period_start": "2026-10-17",
+      "last_invoiced_period_end": "2026-11-13",
       "last_invoice": "R4124-2",
-      "next_due": "2026-12-09",
+      "next_due": "2026-12-11",
       "job_site": "2280 Corporate Cir, Sun Prairie WI",
       "customer_po": null,
       "alerts": [
@@ -2110,7 +2110,7 @@
       "out_move": "DELIVER",
       "in_date": null,
       "in_move": "PICKUP",
-      "on_rent_since": "2026-05-13",
+      "on_rent_since": "2026-05-15",
       "days_on_rent": 201,
       "off_rent": null,
       "delivery": null
@@ -2123,10 +2123,10 @@
       "cycle_rate": 1325,
       "cycles_billed": 1,
       "cycles_max": null,
-      "last_invoiced_period_start": "2026-11-02",
-      "last_invoiced_period_end": "2026-11-29",
+      "last_invoiced_period_start": "2026-11-04",
+      "last_invoiced_period_end": "2026-12-01",
       "last_invoice": "R092526A-1",
-      "next_due": "2026-12-27",
+      "next_due": "2026-12-29",
       "job_site": "4400 Innovation Dr, Jefferson WI",
       "customer_po": "PO-94973",
       "alerts": [],
@@ -2136,7 +2136,7 @@
           "name": "2026-09-25-RentalAgreement-R092526A.pdf",
           "kind": "CONTRACT",
           "bytes": 96410,
-          "added": "2026-11-27"
+          "added": "2026-11-29"
         }
       ],
       "contact": {
@@ -2151,7 +2151,7 @@
       "out_move": "DELIVER",
       "in_date": null,
       "in_move": "PICKUP",
-      "on_rent_since": "2026-02-02",
+      "on_rent_since": "2026-02-04",
       "days_on_rent": 301,
       "off_rent": null,
       "delivery": null
@@ -2164,10 +2164,10 @@
       "cycle_rate": 825,
       "cycles_billed": 13,
       "cycles_max": null,
-      "last_invoiced_period_start": "2026-11-02",
-      "last_invoiced_period_end": "2026-11-29",
+      "last_invoiced_period_start": "2026-11-04",
+      "last_invoiced_period_end": "2026-12-01",
       "last_invoice": "R4130-13",
-      "next_due": "2026-12-27",
+      "next_due": "2026-12-29",
       "job_site": "W229 N1433 Westwood Dr, Sun Prairie WI",
       "customer_po": "PO-64313",
       "alerts": [],
@@ -2184,7 +2184,7 @@
       "out_move": "DELIVER",
       "in_date": null,
       "in_move": "PICKUP",
-      "on_rent_since": "2026-01-31",
+      "on_rent_since": "2026-02-02",
       "days_on_rent": 303,
       "off_rent": null,
       "delivery": null
@@ -2227,10 +2227,10 @@
       "cycle_rate": 2000,
       "cycles_billed": 5,
       "cycles_max": null,
-      "last_invoiced_period_start": "2026-10-22",
-      "last_invoiced_period_end": "2026-11-18",
+      "last_invoiced_period_start": "2026-10-24",
+      "last_invoiced_period_end": "2026-11-20",
       "last_invoice": "R4139-5",
-      "next_due": "2026-12-16",
+      "next_due": "2026-12-18",
       "job_site": "910 Foundry Rd, Oconomowoc WI",
       "customer_po": null,
       "alerts": [],
@@ -2242,7 +2242,7 @@
       "out_move": "DELIVER",
       "in_date": null,
       "in_move": "PICKUP",
-      "on_rent_since": "2026-08-12",
+      "on_rent_since": "2026-08-14",
       "days_on_rent": 110,
       "off_rent": null,
       "delivery": null
@@ -2255,10 +2255,10 @@
       "cycle_rate": 650,
       "cycles_billed": 7,
       "cycles_max": 9,
-      "last_invoiced_period_start": "2026-10-19",
-      "last_invoiced_period_end": "2026-11-15",
+      "last_invoiced_period_start": "2026-10-21",
+      "last_invoiced_period_end": "2026-11-17",
       "last_invoice": "R4142-7",
-      "next_due": "2026-12-13",
+      "next_due": "2026-12-15",
       "job_site": "3050 Enterprise Ct, Milwaukee WI",
       "customer_po": null,
       "alerts": [],
@@ -2275,7 +2275,7 @@
       "out_move": "DELIVER",
       "in_date": null,
       "in_move": "PICKUP",
-      "on_rent_since": "2026-05-18",
+      "on_rent_since": "2026-05-20",
       "days_on_rent": 196,
       "off_rent": null,
       "delivery": null
@@ -2288,10 +2288,10 @@
       "cycle_rate": 650,
       "cycles_billed": 1,
       "cycles_max": 4,
-      "last_invoiced_period_start": "2026-10-31",
-      "last_invoiced_period_end": "2026-11-27",
+      "last_invoiced_period_start": "2026-11-02",
+      "last_invoiced_period_end": "2026-11-29",
       "last_invoice": "R4145-1",
-      "next_due": "2026-12-25",
+      "next_due": "2026-12-27",
       "job_site": "3050 Enterprise Ct, Milwaukee WI",
       "customer_po": null,
       "alerts": [],
@@ -2308,7 +2308,7 @@
       "out_move": "DELIVER",
       "in_date": null,
       "in_move": "PICKUP",
-      "on_rent_since": "2026-04-11",
+      "on_rent_since": "2026-04-13",
       "days_on_rent": 233,
       "off_rent": null,
       "delivery": null
@@ -2321,8 +2321,8 @@
       "cycle_rate": 1500,
       "cycles_billed": 5,
       "cycles_max": 1,
-      "last_invoiced_period_start": "2026-10-25",
-      "last_invoiced_period_end": "2026-11-21",
+      "last_invoiced_period_start": "2026-10-27",
+      "last_invoiced_period_end": "2026-11-23",
       "last_invoice": "R4148-5",
       "next_due": null,
       "job_site": "2280 Corporate Cir, Oconomowoc WI",
@@ -2341,7 +2341,7 @@
       "out_move": "DELIVER",
       "in_date": null,
       "in_move": "PICKUP",
-      "on_rent_since": "2026-02-10",
+      "on_rent_since": "2026-02-12",
       "days_on_rent": 293,
       "off_rent": null,
       "delivery": null
@@ -2354,10 +2354,10 @@
       "cycle_rate": 1975,
       "cycles_billed": 11,
       "cycles_max": null,
-      "last_invoiced_period_start": "2026-10-25",
-      "last_invoiced_period_end": "2026-11-21",
+      "last_invoiced_period_start": "2026-10-27",
+      "last_invoiced_period_end": "2026-11-23",
       "last_invoice": "R4151-11",
-      "next_due": "2026-12-19",
+      "next_due": "2026-12-21",
       "job_site": "910 Foundry Rd, Waukesha WI",
       "customer_po": null,
       "alerts": [],
@@ -2369,7 +2369,7 @@
       "out_move": "DELIVER",
       "in_date": null,
       "in_move": "PICKUP",
-      "on_rent_since": "2026-07-21",
+      "on_rent_since": "2026-07-23",
       "days_on_rent": 132,
       "off_rent": null,
       "delivery": null
@@ -2382,10 +2382,10 @@
       "cycle_rate": 2000,
       "cycles_billed": 14,
       "cycles_max": null,
-      "last_invoiced_period_start": "2026-10-18",
-      "last_invoiced_period_end": "2026-11-14",
+      "last_invoiced_period_start": "2026-10-20",
+      "last_invoiced_period_end": "2026-11-16",
       "last_invoice": "R4154-14",
-      "next_due": "2026-12-12",
+      "next_due": "2026-12-14",
       "job_site": "W229 N1433 Westwood Dr, Milwaukee WI",
       "customer_po": null,
       "alerts": [],
@@ -2402,7 +2402,7 @@
       "out_move": "DELIVER",
       "in_date": null,
       "in_move": "PICKUP",
-      "on_rent_since": "2026-06-23",
+      "on_rent_since": "2026-06-25",
       "days_on_rent": 160,
       "off_rent": null,
       "delivery": null
@@ -2415,10 +2415,10 @@
       "cycle_rate": 2200,
       "cycles_billed": 4,
       "cycles_max": null,
-      "last_invoiced_period_start": "2026-11-03",
-      "last_invoiced_period_end": "2026-11-30",
+      "last_invoiced_period_start": "2026-11-05",
+      "last_invoiced_period_end": "2026-12-02",
       "last_invoice": "R4157-4",
-      "next_due": "2026-12-28",
+      "next_due": "2026-12-30",
       "job_site": "2280 Corporate Cir, Watertown WI",
       "customer_po": null,
       "alerts": [],
@@ -2435,7 +2435,7 @@
       "out_move": "DELIVER",
       "in_date": null,
       "in_move": "PICKUP",
-      "on_rent_since": "2026-10-17",
+      "on_rent_since": "2026-10-19",
       "days_on_rent": 44,
       "off_rent": null,
       "delivery": null
@@ -2448,10 +2448,10 @@
       "cycle_rate": 775,
       "cycles_billed": 7,
       "cycles_max": 9,
-      "last_invoiced_period_start": "2026-11-02",
-      "last_invoiced_period_end": "2026-11-29",
+      "last_invoiced_period_start": "2026-11-04",
+      "last_invoiced_period_end": "2026-12-01",
       "last_invoice": "R4160-7",
-      "next_due": "2026-12-27",
+      "next_due": "2026-12-29",
       "job_site": "77 Logistics Ln, Madison WI",
       "customer_po": null,
       "alerts": [],
@@ -2468,7 +2468,7 @@
       "out_move": "DELIVER",
       "in_date": null,
       "in_move": "PICKUP",
-      "on_rent_since": "2026-03-02",
+      "on_rent_since": "2026-03-04",
       "days_on_rent": 273,
       "off_rent": null,
       "delivery": null
@@ -2484,8 +2484,8 @@
         "held_by": "Kevin",
         "customer": "Ironwood Packaging",
         "purpose": "trade-show loaner",
-        "start": "2026-11-29",
-        "end": "2026-12-03",
+        "start": "2026-12-01",
+        "end": "2026-12-05",
         "status": "current"
       },
       {
@@ -2496,8 +2496,8 @@
         "held_by": "Kevin",
         "customer": "Fairmont Dairy",
         "purpose": "replacement for down unit",
-        "start": "2026-11-30",
-        "end": "2026-11-30",
+        "start": "2026-12-02",
+        "end": "2026-12-02",
         "status": "current"
       },
       {
@@ -2508,8 +2508,8 @@
         "held_by": "Kevin",
         "customer": "Cedar Ridge Foods",
         "purpose": "DEMO — customer site",
-        "start": "2026-12-03",
-        "end": "2026-12-03",
+        "start": "2026-12-05",
+        "end": "2026-12-05",
         "status": "future"
       },
       {
@@ -2520,8 +2520,8 @@
         "held_by": "Kevin",
         "customer": "Granite Peak Warehouse",
         "purpose": "DEMO — Ixonia",
-        "start": "2026-12-04",
-        "end": "2026-12-04",
+        "start": "2026-12-06",
+        "end": "2026-12-06",
         "status": "future"
       },
       {
@@ -2532,8 +2532,8 @@
         "held_by": "Matt",
         "customer": "Juniper Metalworks",
         "purpose": "bad dates",
-        "start": "2026-12-05",
-        "end": "2026-12-03",
+        "start": "2026-12-07",
+        "end": "2026-12-05",
         "status": "malformed"
       },
       {
@@ -2544,8 +2544,8 @@
         "held_by": "Matt",
         "customer": "Dorsey Plastics",
         "purpose": "quote hold",
-        "start": "2026-12-06",
-        "end": "2026-12-06",
+        "start": "2026-12-08",
+        "end": "2026-12-08",
         "status": "future"
       },
       {
@@ -2556,8 +2556,8 @@
         "held_by": "Matt",
         "customer": "Dorsey Plastics",
         "purpose": "quote hold",
-        "start": "2026-12-07",
-        "end": "2026-12-09",
+        "start": "2026-12-09",
+        "end": "2026-12-11",
         "status": "future"
       },
       {
@@ -2568,8 +2568,8 @@
         "held_by": "Matt",
         "customer": "Harborview Foods",
         "purpose": "quote hold",
-        "start": "2026-12-08",
-        "end": "2026-12-10",
+        "start": "2026-12-10",
+        "end": "2026-12-12",
         "status": "future"
       },
       {
@@ -2580,8 +2580,8 @@
         "held_by": "Matt",
         "customer": "Harborview Foods",
         "purpose": "replacement for down unit",
-        "start": "2026-12-12",
-        "end": "2026-12-12",
+        "start": "2026-12-14",
+        "end": "2026-12-14",
         "status": "future"
       },
       {
@@ -2592,8 +2592,8 @@
         "held_by": "Kevin",
         "customer": "Harborview Foods",
         "purpose": "DEMO — Ixonia",
-        "start": "2026-12-14",
-        "end": "2026-12-14",
+        "start": "2026-12-16",
+        "end": "2026-12-16",
         "status": "future"
       },
       {
@@ -2604,8 +2604,8 @@
         "held_by": "Matt",
         "customer": "Summit Fabrication",
         "purpose": "trade-show loaner",
-        "start": "2026-12-20",
-        "end": "2026-12-22",
+        "start": "2026-12-22",
+        "end": "2026-12-24",
         "status": "future"
       }
     ],
@@ -2618,8 +2618,8 @@
         "held_by": "Kevin",
         "customer": "Evergreen Distribution",
         "purpose": "DEMO — Ixonia",
-        "start": "2026-11-21",
-        "end": "2026-11-27"
+        "start": "2026-11-23",
+        "end": "2026-11-29"
       }
     ]
   },
@@ -2659,35 +2659,35 @@
         "customer": "Oakhill Casting",
         "serial": "900121",
         "amount": 1625,
-        "due": "2026-12-01"
+        "due": "2026-12-03"
       },
       {
         "agreement": 4106,
         "customer": "Northgate Fulfillment",
         "serial": "900128",
         "amount": 1575,
-        "due": "2026-12-02"
+        "due": "2026-12-04"
       },
       {
         "agreement": 4109,
         "customer": "Lakeshore Beverage",
         "serial": "900149",
         "amount": 650,
-        "due": "2026-12-03"
+        "due": "2026-12-05"
       },
       {
         "agreement": 4115,
         "customer": "Granite Peak Warehouse",
         "serial": "900177",
         "amount": 725,
-        "due": "2026-12-04"
+        "due": "2026-12-06"
       },
       {
         "agreement": 4118,
         "customer": "Oakhill Casting",
         "serial": "900184",
         "amount": 1325,
-        "due": "2026-12-05"
+        "due": "2026-12-07"
       }
     ],
     "created_last_run": [
@@ -2696,24 +2696,24 @@
         "agreement": 4121,
         "customer": "Redtail Automotive",
         "amount": 1525,
-        "period_start": "2026-11-13",
-        "period_end": "2026-11-30"
+        "period_start": "2026-11-15",
+        "period_end": "2026-12-02"
       },
       {
         "invoice": "R4124-3",
         "agreement": 4124,
         "customer": "Summit Fabrication",
         "amount": 1775,
-        "period_start": "2026-11-11",
-        "period_end": "2026-11-30"
+        "period_start": "2026-11-13",
+        "period_end": "2026-12-02"
       },
       {
         "invoice": "R092526A-2",
         "agreement": "R092526A",
         "customer": "Juniper Metalworks",
         "amount": 1325,
-        "period_start": "2026-11-29",
-        "period_end": "2026-11-30"
+        "period_start": "2026-12-01",
+        "period_end": "2026-12-02"
       }
     ]
   },
@@ -2783,6 +2783,10 @@
       "SALE-NEW": 0.045,
       "SALE-USED": 0.045,
       "RENTAL": 0.07
+    },
+    "backburner": {
+      "count": 0,
+      "next_until": null
     }
   },
   "scoreboard": {
@@ -2792,13 +2796,14 @@
       "committed_value": 0,
       "committed_commission": 0,
       "committed_count": 0,
+      "backburner_value": 0,
       "this_month_won_value": 0,
       "this_month_commission": 0,
       "baseline": {
         "months": [
+          "2026-11",
           "2026-10",
-          "2026-09",
-          "2026-08"
+          "2026-09"
         ],
         "won_count_avg": 0,
         "won_value_avg": 0,
@@ -2806,7 +2811,7 @@
       }
     },
     "this_month": {
-      "month": "2026-11",
+      "month": "2026-12",
       "won_count": 0,
       "baseline_won_count_avg": 0
     },
@@ -2840,6 +2845,10 @@
         "DEMO-DONE": 0,
         "PO-RECEIVED": 0
       }
+    },
+    "backburner": {
+      "count": 0,
+      "next_until": null
     }
   },
   "insights": {
@@ -3049,7 +3058,7 @@
   "rejections": [
     {
       "id": "rej-mock-1",
-      "ts": "2026-11-30T16:39:24.615Z",
+      "ts": "2026-12-02T15:45:13.329Z",
       "actor": "Matt",
       "role": "owner",
       "action": "parts_update",
@@ -3058,7 +3067,7 @@
     },
     {
       "id": "rej-mock-2",
-      "ts": "2026-11-30T16:39:24.615Z",
+      "ts": "2026-12-02T15:45:13.329Z",
       "actor": "Zac",
       "role": "service",
       "action": "ticket_update",

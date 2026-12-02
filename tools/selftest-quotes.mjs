@@ -90,6 +90,7 @@ const SNAP = () => ({
   leads: [
     { lead: 'L1034', status: 'OPEN', stage: 'CONTACTED', customer: 'Acme Foods', contact: 'Pat Example', email: 'pat@example.com', value: 5000, potential_commission: 100, quote: null, quotes: [] },
     { lead: 'L1035', status: 'WON', stage: 'INVOICED', customer: 'Beta Co', quote: null, quotes: [] },
+    { lead: 'L1036', status: 'BACKBURNER', stage: 'QUOTED', customer: 'Parked Co', email: 'parked@example.com', quote: null, quotes: [], backburner: { until: '2027-03-01', since: '2026-12-01', by: 'Kevin', note: 'call back in March' } },   // D143
   ],
   leads_summary: { money_fields: ['value', 'potential_commission', 'quote.total', 'quotes[].total'], commission_rates: { x: 1 } },
 });
@@ -292,6 +293,7 @@ await check('refusals before anything is minted: roles, sender, config, lead, sh
   await r('nosender', PAYLOAD(), 403, 'no sending mailbox');
   await r('sales', PAYLOAD({ lead: 'L9999' }), 400, 'not on the board');
   await r('sales', PAYLOAD({ lead: 'L1035' }), 400, 'WON');
+  await r('sales', PAYLOAD({ lead: 'L1036' }), 400, 'BACKBURNER');   // D143: a parked lead is quoted only after it comes back
   await r('sales', PAYLOAD({ lines: [] }), 400, 'at least one line');
   await r('sales', PAYLOAD({ to: 'not-an-email' }), 400, 'not an email');
   await r('sales', PAYLOAD({ lines: Array.from({ length: 26 }, () => ({ kind: 'text', description: 'x', unit: 1 })) }), 400, 'limited to 25');

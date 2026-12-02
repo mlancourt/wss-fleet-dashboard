@@ -51,6 +51,7 @@ const SNAP = () => ({
     { lead: 'L2002', status: 'OPEN', stage: 'RECEIVED', interest: 'RENTAL', customer: 'Second Co', contact: null, email: 'ops@example.com', site: null },
     { lead: 'L2003', status: 'LOST', stage: 'RECEIVED', interest: 'RENTAL', customer: 'Gone Co', email: 'gone@example.com' },
     { lead: 'L2004', status: 'OPEN', stage: 'RECEIVED', interest: 'RENTAL', customer: 'Plain Close Co', email: 'plain@example.com' },
+    { lead: 'L2005', status: 'BACKBURNER', stage: 'QUOTED', interest: 'RENTAL', customer: 'Parked Co', email: 'parked@example.com', backburner: { until: '2027-03-01', since: '2026-12-01', by: 'Kevin', note: 'call back in March' } },   // D143
   ],
   leads_summary: { lost_reasons: ['PRICE', 'COMPETITOR', 'NO-BUDGET', 'TIMING', 'OUT-OF-AREA', 'OTHER'] },
 });
@@ -282,6 +283,19 @@ await check('T-17: an identical retry while the first close is pending → 200 w
   assert.equal(sent.length, n + 1, 'one email');
   const other = await post('sales', PAYLOAD({ lead: 'L2001', email: EMAIL({ to: 'ops@example.com' }) }));
   assert.equal(other.status, 201, 'the same email on another lead is its own decline');
+});
+
+await check('D143: a decline against a BACKBURNER lead → 400 naming the status, nothing sent, nothing stored; an email on a park → 400', async () => {
+  const before = evtKeys();
+  const n = sent.length;
+  const r = await post('sales', PAYLOAD({ lead: 'L2005', email: EMAIL({ to: 'parked@example.com' }) }));
+  assert.equal(r.status, 400, JSON.stringify(r.body));
+  assert.ok(r.body.error.includes('BACKBURNER'), r.body.error);
+  const park = await post('sales', { lead: 'L2001', outcome: 'BACKBURNER', reason: null, note: 'call in March', until: '2027-03-01', email: EMAIL() });
+  assert.equal(park.status, 400, JSON.stringify(park.body));
+  assert.ok(park.body.error.includes('LOST / OUT-OF-AREA'), park.body.error);
+  assert.deepEqual(evtKeys(), before);
+  assert.equal(sent.length, n);
 });
 
 globalThis.fetch = realFetch;

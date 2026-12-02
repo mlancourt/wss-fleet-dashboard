@@ -569,6 +569,61 @@ await check('D88: a parts order is a doc record — doc_detach and POST /api/doc
   assert.ok(res.status === 201 || res.status === 200, `upload against P1001: ${res.status}`);
 });
 
+await check('D143 backburner: lead_close BACKBURNER {until, note} for sales/owner; lead_update wake / until; shape only', async () => {
+  const PARK = (extra = {}) => ({ action: 'lead_close', payload: { lead: 'L1001', outcome: 'BACKBURNER', reason: null, note: 'budget opens in March', until: '2027-03-01', ...extra } });
+  for (const role of ['owner', 'sales']) {
+    const e = await ok(role, PARK(), `${role} park`);
+    assert.deepEqual(e.payload, { lead: 'L1001', outcome: 'BACKBURNER', reason: null, note: 'budget opens in March', until: '2027-03-01' });
+  }
+  await refused('service', PARK(), 'service park', 403);
+  await refused('intake', PARK(), 'intake park', 403);
+  await refused('sales', PARK({ until: undefined }), 'no until', 400, 'until is required');
+  await refused('sales', PARK({ until: '' }), 'blank until', 400, 'until is required');
+  await refused('sales', PARK({ until: '3/1/2027' }), 'until not a date', 400, 'until');
+  await refused('sales', PARK({ note: undefined }), 'no note', 400, 'note is required');
+  await refused('sales', PARK({ note: '   ' }), 'blank note', 400, 'note is required');
+  await ok('sales', PARK({ note: 'x'.repeat(500) }), 'a 500-character note');
+  await refused('sales', PARK({ note: 'x'.repeat(501) }), 'a 501-character note', 400, 'note');
+  await refused('sales', PARK({ reason: 'TIMING' }), 'a reason on a park', 400, 'no reason');
+  await refused('sales', { action: 'lead_close', payload: { lead: 'L1001', outcome: 'LOST', reason: 'TIMING', until: '2027-03-01' } }, 'until on LOST', 400, 'until rides only');
+  const plain = await ok('sales', { action: 'lead_close', payload: { lead: 'L1001', outcome: 'LOST', reason: 'TIMING', note: null } }, 'a plain LOST');
+  assert.ok(!('until' in plain.payload), 'a plain close carries no until');
+  // lead_update: wake / until — sales + owner; service may add a note only (403 by name), intake 403
+  for (const role of ['owner', 'sales']) {
+    const w = await ok(role, { action: 'lead_update', payload: { lead: 'L1001', wake: true } }, `${role} wake`);
+    assert.deepEqual(w.payload, { lead: 'L1001', wake: true });
+    const d = await ok(role, { action: 'lead_update', payload: { lead: 'L1001', until: '2027-04-01', note: 'pushed a month' } }, `${role} re-date`);
+    assert.equal(d.payload.until, '2027-04-01'); assert.equal(d.payload.note, 'pushed a month');
+  }
+  await refused('sales', { action: 'lead_update', payload: { lead: 'L1001', wake: false } }, 'wake: false', 400, 'wake must be true');
+  await refused('sales', { action: 'lead_update', payload: { lead: 'L1001', wake: 'yes' } }, 'wake: "yes"', 400, 'wake must be true');
+  await refused('sales', { action: 'lead_update', payload: { lead: 'L1001', until: 'soon' } }, 'until not a date', 400, 'until');
+  await refused('service', { action: 'lead_update', payload: { lead: 'L1001', wake: true } }, 'service wake', 403, 'only add a note');
+  await refused('service', { action: 'lead_update', payload: { lead: 'L1001', until: '2027-04-01', note: 'x' } }, 'service re-date', 403, 'only add a note');
+  await refused('intake', { action: 'lead_update', payload: { lead: 'L1001', wake: true } }, 'intake wake', 403);
+  await ok('service', { action: 'lead_update', payload: { lead: 'L1001', note: 'called back, still waiting' } }, 'service note on any lead');
+});
+
+await check('D143 backburner: /api/data — service keeps leads_summary.backburner + scoreboard.backburner (counts); backburner_value goes with scoreboard.money', async () => {
+  const pub = await worker.fetch(new Request('https://w.example/api/admin/publish', {
+    method: 'POST', headers: { 'X-Admin-Secret': env.ADMIN_SECRET, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ meta: { schema_version: 8 },
+      leads: [{ lead: 'L1001', status: 'BACKBURNER', stage: 'QUOTED', value: 4000, potential_commission: 80, backburner: { until: '2027-03-01', since: '2026-12-01', by: 'Kevin', note: 'budget in March' }, backburner_times: 1, returned: null }],
+      leads_summary: { backburner: 1, money_fields: ['value', 'potential_commission'] },
+      scoreboard: { backburner: { count: 1 }, money: { on_table_value: 0, backburner_value: 4000, on_table_commission: 0 } } }) }), env);
+  assert.equal(pub.status, 200);
+  const read = async (role) => (await (await worker.fetch(new Request('https://w.example/api/data', { headers: { Authorization: `Bearer ${TOK[role]}` } }), env)).json()).snapshot;
+  const svc = await read('service');
+  assert.equal(svc.leads_summary.backburner, 1, 'the count reaches service');
+  assert.deepEqual(svc.scoreboard.backburner, { count: 1 }, 'scoreboard.backburner reaches service');
+  assert.ok(!('money' in svc.scoreboard), 'scoreboard.money (backburner_value with it) is stripped whole');
+  assert.ok(!('potential_commission' in svc.leads[0]), 'commission off the parked row');
+  assert.equal(svc.leads[0].value, 4000, 'service keeps the parked lead value');
+  assert.deepEqual(svc.leads[0].backburner, { until: '2027-03-01', since: '2026-12-01', by: 'Kevin', note: 'budget in March' }, 'the backburner block is not money');
+  const own = await read('owner');
+  assert.equal(own.scoreboard.money.backburner_value, 4000, 'owner keeps backburner_value');
+});
+
 await check('2026-11-30 (Matt: service sees every figure but commissions): /api/data — service KEEPS parts value, stats.money and the pending value; only money_fields goes', async () => {
   const pub = await worker.fetch(new Request('https://w.example/api/admin/publish', {
     method: 'POST', headers: { 'X-Admin-Secret': env.ADMIN_SECRET, 'Content-Type': 'application/json' },

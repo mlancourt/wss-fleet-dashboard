@@ -165,7 +165,8 @@ const LEAD_STAGES = new Set(['RECEIVED', 'CONTACTED', 'QUOTED', 'DEMO-SCHEDULED'
 const LEAD_SOURCES = new Set(['WEB-FORM', 'PAID-SEARCH', 'PHONE', 'EMAIL', 'WALK-IN', 'REFERRAL', 'OUTBOUND', 'SERVICE-UPSELL', 'MACHINIO', 'WEB-CHAT', 'VOICEMAIL']);   // WEB-CHAT: D82 · VOICEMAIL: D123 (Wren, voicemail intake)
 const LEAD_INTERESTS = new Set(['SALE-NEW', 'SALE-USED', 'RENTAL', 'SERVICE', 'PARTS']);
 const LOST_REASONS = new Set(['PRICE', 'COMPETITOR', 'NO-BUDGET', 'TIMING', 'OUT-OF-AREA', 'OTHER']);   // OUT-OF-AREA: D137
-const LEAD_OUTCOMES = new Set(['LOST', 'DEAD', 'SPAM']);  // WON is reached by moving to INVOICED, not by closing; SPAM (D84) = never a lead
+const LEAD_OUTCOMES = new Set(['LOST', 'DEAD', 'SPAM', 'BACKBURNER']);  // WON is reached by moving to INVOICED, not by closing; SPAM (D84) = never a lead; BACKBURNER (D143) = parked with a date, not closed
+const PARK_NOTE_MAX = 500;   // D143 BB2: what the customer said, 1–500 after trimming
 const ASSIGNEES = new Set(['Kevin', 'Matt']);
 // D88 — parts orders (Parts-Site-Spec §2/§3). The engine ships the same lists in
 // parts_summary; these are the Worker's copy, shape only.
@@ -1376,6 +1377,15 @@ function cleanPayload(action, p, role, serial) {
     if (assigned) out.assigned = assigned;
     const priority = optOneOf(obj.priority, PRIORITIES, 'priority');
     if (priority) out.priority = priority;
+    // D143 BB4: on a parked lead, `wake: true` brings it back now and `until` (+ the note) moves its date.
+    // Shape only — whether the lead IS parked, and the six-month window, are the engine's. service never
+    // gets here with either (SERVICE_LEAD_KEYS above 403s them).
+    if (obj.wake != null) {
+      if (obj.wake !== true) throw httpError(400, 'wake must be true');
+      out.wake = true;
+    }
+    const until = optDate(obj.until, 'until');
+    if (until) out.until = until;
     const demoDate = optDate(obj.demo_date, 'demo_date');
     if (demoDate) out.demo_date = demoDate;
     const demoSerial = optSerial(obj.demo_serial, 'demo_serial');
@@ -1453,9 +1463,22 @@ function cleanPayload(action, p, role, serial) {
   if (action === 'lead_close') {
     // WON is not an outcome here: a win is reached by moving the stage to
     // INVOICED, which names the invoice. Closing is for the ones that didn't.
+    const outcome = oneOf(obj.outcome, LEAD_OUTCOMES, 'outcome');
+    if (outcome === 'BACKBURNER') {
+      // D143 BB2 — a park, not a close: a come-back date and what the customer said, both required; no
+      // reason (an `email` block never reaches here — leadDecline refuses any outcome but LOST). Which
+      // stages may park and the six-month window are the engine's; this is shape.
+      if (obj.reason != null && obj.reason !== '') throw httpError(400, 'a backburner park takes no reason');
+      const until = optDate(obj.until, 'until');
+      if (!until) throw httpError(400, 'until is required (YYYY-MM-DD) — the day it comes back');
+      const note = optStr(obj.note, PARK_NOTE_MAX, 'note');
+      if (!note) throw httpError(400, 'note is required — what did the customer say?');
+      return { lead: refId(obj.lead, 'lead'), outcome, reason: null, note, until };
+    }
+    if (obj.until != null && obj.until !== '') throw httpError(400, 'until rides only on a BACKBURNER park');
     return {
       lead: refId(obj.lead, 'lead'),
-      outcome: oneOf(obj.outcome, LEAD_OUTCOMES, 'outcome'),
+      outcome,
       reason: optOneOf(obj.reason, LOST_REASONS, 'reason'),
       note: optStr(obj.note, 1000, 'note'),
     };

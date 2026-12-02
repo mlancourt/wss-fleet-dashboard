@@ -16,13 +16,15 @@
  *      this file is a comparison against a baseline the engine also sent.
  */
 
+import { addDays } from './dates.js';
+
 /* ------------------------------------------------------------------ enums --
  * Fixed lists from the Leads spec §2. `leads_summary` carries the same lists at
  * runtime — prefer those (optionsFrom below) so an engine that adds a source
  * doesn't need a site deploy; these are the fallback and the Worker's copy. */
 
 export const LEAD_STAGES = ['RECEIVED', 'CONTACTED', 'QUOTED', 'DEMO-SCHEDULED', 'DEMO-DONE', 'PO-RECEIVED', 'INVOICED'];
-export const LEAD_STATUSES = ['OPEN', 'WON', 'LOST', 'DEAD', 'SPAM'];   // SPAM (D84): the engine never ships one; tolerated, never drawn
+export const LEAD_STATUSES = ['OPEN', 'BACKBURNER', 'WON', 'LOST', 'DEAD', 'SPAM'];   // SPAM (D84): the engine never ships one; tolerated, never drawn · BACKBURNER (D143): parked with a come-back date — not closed
 export const LEAD_SOURCES = ['WEB-FORM', 'PAID-SEARCH', 'PHONE', 'EMAIL', 'WALK-IN', 'REFERRAL', 'OUTBOUND', 'SERVICE-UPSELL', 'MACHINIO', 'WEB-CHAT', 'VOICEMAIL'];   // WEB-CHAT: D82 · VOICEMAIL: D123
 export const LEAD_INTERESTS = ['SALE-NEW', 'SALE-USED', 'RENTAL', 'SERVICE', 'PARTS'];
 export const LOST_REASONS = ['PRICE', 'COMPETITOR', 'NO-BUDGET', 'TIMING', 'OTHER'];
@@ -54,7 +56,7 @@ export const STAGE_LABEL = {
   'DEMO-SCHEDULED': 'Demo booked', 'DEMO-DONE': 'Demo done',
   'PO-RECEIVED': 'PO received', INVOICED: 'Invoiced',
 };
-export const STATUS_LABEL = { OPEN: 'Open', WON: 'Won', LOST: 'Lost', DEAD: 'Dead' };
+export const STATUS_LABEL = { OPEN: 'Open', BACKBURNER: 'Backburner', WON: 'Won', LOST: 'Lost', DEAD: 'Dead' };
 /** Card-sized source tags — lower case on purpose, they sit under the customer. */
 export const SOURCE_LABEL = {
   'WEB-FORM': 'web form', 'PAID-SEARCH': 'paid search', PHONE: 'phone', EMAIL: 'email',
@@ -94,7 +96,10 @@ export const moneyFields = (summary) =>
 /* --------------------------------------------------------------- predicates */
 
 export const isOpen = (l) => !!l && l.status === 'OPEN';
-export const isStale = (l) => !!l && (l.stale === 'red' || l.stale === 'yellow');
+/** D143: parked — off the board, the map, the chips and every open figure; drawn only in the Backburner strip. */
+export const isParked = (l) => !!l && l.status === 'BACKBURNER';
+/** The engine ships a parked row with `stale: null` (BB10); the status check is the belt (BB12f: never under the Stale chip). */
+export const isStale = (l) => !!l && !isParked(l) && (l.stale === 'red' || l.stale === 'yellow');
 
 /**
  * Is this viewer shown money at all? Keyed on `scoreboard.money`, which the
@@ -201,6 +206,73 @@ export function closedLeads(leads, filter = 'all', meName = null) {
 }
 
 export const leadById = (leads, id) => (leads || []).find((l) => l && l.lead === id) || null;
+
+/* -------------------------------------------------------- backburner (D143) --
+ * A parked lead (status BACKBURNER) keeps its stage, value and quotes; it is on
+ * no column, no pin and in no open count — the board's filters already read
+ * status OPEN, so this file only adds the strip, the sheet's dates and the words. */
+
+/** BB2: the stages a lead may be parked from. The engine refuses the others by name. */
+export const PARK_STAGES = ['CONTACTED', 'QUOTED', 'DEMO-DONE'];
+export const PARK_MAX_DAYS = 183;
+export const PARK_NOTE_MAX = 500;
+
+/** BB12a: the Backburner button — sales/owner, an OPEN lead in a BB2 stage. */
+export const canPark = (lead, role) => canCloseLead(role) && isOpen(lead) && PARK_STAGES.includes(lead.stage);
+
+/** The strip (BB12b): parked leads under the chip's filter, soonest `until` first (a missing date first —
+ *  the sweep brings it back on the next run, BB6), then by lead number. Strings compare: YYYY-MM-DD sorts. */
+export function backburnerLeads(leads, filter = 'all', meName = null) {
+  const key = (l) => (l.backburner && typeof l.backburner.until === 'string' ? l.backburner.until : '');
+  return filterLeads(leads, filter, meName).filter(isParked)
+    .sort((a, b) => key(a).localeCompare(key(b)) || String(a.lead || '').localeCompare(String(b.lead || '')));
+}
+
+const PARK_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+const pad2 = (n) => String(n).padStart(2, '0');
+/** `n` months after a date-only string (numeric parts, never `new Date("YYYY-MM-DD")` — rule 7), the day clamped to the month's end (Jan 31 + 1 mo = Feb 28). */
+export function plusMonths(day, n) {
+  const m = PARK_DATE_RE.exec(String(day || ''));
+  if (!m) return null;
+  const idx = (+m[1]) * 12 + (+m[2] - 1) + n;
+  const y = Math.floor(idx / 12);
+  const mo = idx % 12;
+  const last = new Date(Date.UTC(y, mo + 1, 0)).getUTCDate();
+  return `${y}-${pad2(mo + 1)}-${pad2(Math.min(+m[3], last))}`;
+}
+
+/** BB2's window for the date picker: tomorrow through today + 183 days. */
+export const parkWindow = (today) => ({ min: addDays(today, 1), max: addDays(today, PARK_MAX_DAYS) });
+
+/** BB12a's chips: 1 · 2 · 3 · 6 months from today, each capped at the window's end
+ *  (six calendar months can run 184 days — Jul 2 → Jan 2). */
+export function parkChips(today) {
+  const { max } = parkWindow(today);
+  return [[1, '1 mo'], [2, '2 mo'], [3, '3 mo'], [6, '6 mo']].map(([n, label]) => {
+    const d = plusMonths(today, n);
+    return { label, date: d && max && d > max ? max : d };
+  });
+}
+
+/** What's wrong with a typed date, or null — the picker's min/max say the same; this catches a typed one. */
+export function parkDateProblem(until, today) {
+  if (!PARK_DATE_RE.test(String(until || ''))) return 'Pick the day it comes back.';
+  const { min, max } = parkWindow(today);
+  if (until < min) return 'Pick a day after today.';
+  if (until > max) return 'The date must be within six months.';
+  return null;
+}
+
+/** BB12e's words: "6 leads · $84,200 · next back Feb 15" — the dollar part only when the caller
+ *  passes a formatted figure (it has `scoreboard.money`). Null when nothing is parked: no row. */
+export function backburnerLine(sb, money, fmtMoney, fmtDay) {
+  const b = sb && sb.backburner && typeof sb.backburner === 'object' ? sb.backburner : null;
+  const n = b && typeof b.count === 'number' ? b.count : 0;
+  if (!n) return null;
+  const v = money ? amount(money.backburner_value) : null;
+  return [`${n} lead${n === 1 ? '' : 's'}`, v != null ? fmtMoney(v) : null, b.next_until ? `next back ${fmtDay(b.next_until)}` : null]
+    .filter(Boolean).join(' · ');
+}
 
 /* ------------------------------------------------------------ stage picker --
  * Who may move a lead: `sales` and `owner` (§5 role gating — `service` may add

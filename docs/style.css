@@ -838,6 +838,8 @@ table.ins td.n { color: var(--slate-700); }
 .kan-age.stale-yellow { color: var(--warn); font-weight: 700; }
 .lead-card.pri-HIGH { border-left-color: var(--red); }
 .drow.lead-closed { display: block; }
+.drow.lead-parked { display: block; }   /* D143: the Backburner strip */
+.drow-note.bb-note { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }   /* BB12b: the note in one line */
 
 /* D62b — the pipeline widget's Completed row + its search panel */
 .pipe .brow.pipe-done { display: flex; align-items: center; gap: 10px; cursor: default; }

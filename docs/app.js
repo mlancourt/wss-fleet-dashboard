@@ -168,6 +168,7 @@ import {
   optionsFrom, amount, boardColumns, closedLeads, chipCounts, leadById,
   canEditLead, canCloseLead, stageOptions as leadStageOptions, stageNeeds,
   delta, pctOr, statOr, leadForHold, isDemoHold,
+  isParked, canPark, backburnerLeads, parkChips, parkWindow, parkDateProblem, backburnerLine, PARK_NOTE_MAX,   // D143
 } from './leads.js';
 import { activityGroups, pendingActivityRows, activityRoute, activityTime, actorHue, actorLabel } from './activity.js';
 import {
@@ -187,7 +188,7 @@ import {
 /* ============================================================ 1. config ==== */
 
 // The Worker origin (API_BASE) lives in docs/api.js.
-const BUILD = '2026-12-02-d142';   // shown on gate screens so a phone report pins the build
+const BUILD = '2026-12-02-d143';   // shown on gate screens so a phone report pins the build
 // The header badge shows the BUILD's short tag (`d67d`), so a phone screenshot
 // pins the build without the gate screen. Audit 2026-09-25: it was a hand-typed
 // 'v2.1' that nobody bumped since D46.
@@ -361,6 +362,7 @@ const ui = {
   showScore: null,
   showInsights: false,   // §3.2 — collapsed by default
   showClosedLeads: false,
+  showBackburner: false,   // D143: the Leads tab's Backburner strip — collapsed by default, per session
   showClosedParts: false, // D88: the Parts tab's Closed (14d) strip — collapsed by default
   partsStatWin: loadPartsStatWin(), // D103: the Parts strip's window (30d · 90d · all) — tap cycles
   showCompleted: false,  // D62: the Service tab's Completed strip — collapsed by default, per session
@@ -4980,7 +4982,37 @@ function viewLeads() {
   return html`${raw(head)}
     <div class="kan-wrap"><div class="kanban">${raw(cols.join(''))}</div></div>
     <div class="form-note">Swipe the columns sideways. Tap a card for the whole lead.</div>
+    ${raw(backburnerStrip(filter, meName))}
     ${raw(closedStrip(filter, meName))}`;
+}
+
+/**
+ * D143 BB12b — parked leads, folded away under the board, soonest `until` first.
+ * All / Mine apply (the Stale chip shows none: a parked lead is never stale).
+ * The value draws only as a number — absent is not zero, as everywhere on this tab.
+ */
+function backburnerStrip(filter, meName) {
+  const rows = backburnerLeads(leads(), filter, meName);
+  if (!rows.length && !leads().some(isParked)) return '';
+  return html`
+    <h2 id="bb-strip"><button type="button" class="disclose" data-bb-toggle="1" aria-expanded="${ui.showBackburner ? 'true' : 'false'}">
+      ${ui.showBackburner ? '▾' : '▸'} Backburner${rows.length ? raw(html` <span class="count">${rows.length}</span>`) : ''}</button></h2>
+    ${ui.showBackburner ? raw(html`<div class="card dlist">
+      ${rows.length ? raw(rows.map((l) => {
+        const b = l.backburner || {};
+        const v = amount(l.value);
+        return html`
+        <a class="drow lead-parked" href="#/lead/${raw(enc(l.lead))}">
+          <div class="drow-top">
+            ${raw(chip(b.until ? `back ${fmtDate(b.until)}` : 'back next run', 'hold'))}
+            <span class="drow-what">${l.customer || '—'}</span>
+            ${pendingForLead(l.lead).length ? raw('<span class="kan-pend">⏳</span>') : ''}
+          </div>
+          <div class="drow-meta">${l.machine || INTEREST_LABEL[l.interest] || '—'}${v != null ? ` · ${fmtMoney(v)}` : ''}</div>
+          ${b.note ? raw(html`<div class="drow-note bb-note">${b.note}</div>`) : ''}
+        </a>`;
+      }).join('')) : raw('<div class="hold-empty">Nothing parked under this filter.</div>')}
+    </div>`) : ''}`;
 }
 
 /** LOST + DEAD, folded away. They linger 14 days so a post-mortem is possible. */
@@ -5020,6 +5052,7 @@ function leadCard(l) {
         <span class="kan-age${l.stale ? ` stale-${l.stale}` : ''}">${raw(quoteHalfHtml(l))}${stale}${l.age_in_stage_days != null ? `${l.age_in_stage_days}d` : ''}</span>
       </div>
       <div class="kan-eq">${l.machine || INTEREST_LABEL[l.interest] || '—'}</div>
+      ${l.returned ? raw(html`<div class="chips">${raw(chip('↩ back from backburner', 'warn'))}</div>`) : ''}
       ${raw(money)}
       ${l.next_action ? raw(html`<div class="kan-issue">${l.next_action}</div>`) : ''}
       <div class="kan-foot">
@@ -5048,6 +5081,7 @@ function scoreCard() {
   const body = open ? html`
     ${money ? raw(sbOnTable(money)) : ''}
     ${money ? raw(sbCommitted(money)) : ''}
+    ${raw(sbBackburner(sb, money))}
     ${money ? raw(sbThisMonth(sb, money, base)) : ''}
     ${raw(sbSpeed(sb.speed || {}))}
     ${raw(sbConversion(sb.conversion || {}))}
@@ -5108,6 +5142,21 @@ function sbCommitted(money) {
         <span class="sb-sub">${sub}</span>
       </div>
     </div>`;
+}
+
+/**
+ * D143 BB12e — "6 leads · $84,200 · next back Feb 15". Every role gets the row; the dollar
+ * figure rides only when `scoreboard.money` is there (the Worker strips it whole for service,
+ * and `backburner_value` lives inside it). Nothing parked → no row. Tapping opens the strip.
+ */
+function sbBackburner(sb, money) {
+  const line = backburnerLine(sb, money, fmtMoney, fmtDate);
+  if (!line) return '';
+  return html`
+    <button type="button" class="sb-row sb-tap" data-bb-open="1">
+      <div class="sb-l">Backburner</div>
+      <div class="sb-v"><strong>${line}</strong></div>
+    </button>`;
 }
 
 const ARROW = { up: '↑', down: '↓', flat: '—' };
@@ -5383,7 +5432,7 @@ function quotesSection(l) {
 /** Quote — sales + owner, next to the stage picker; disabled once the lead is closed.
  *  D142 RQ1: beside it, Revise <the newest quote> — opens the composer filled from the Worker's record of it. */
 function quoteButton(l) {
-  if (!canEditLead(role())) return '';
+  if (!canEditLead(role()) || isParked(l)) return '';   // D143 BB12c: no Quote / Quote again / Revise while parked
   const open = l.status === 'OPEN';
   const rev = reviseTarget(l, state.pending, role());
   const loading = rev && ui.reviseLoading === rev;
@@ -5463,6 +5512,9 @@ function viewComposer(id) {
   }
   if (!canEditLead(role())) {
     return html`<a class="crumb" href="#/lead/${raw(enc(l.lead))}">‹ ${l.lead}</a><div class="info">Quotes are Kevin's and Matt's.</div>`;
+  }
+  if (isParked(l)) {   // D143: the Worker refuses a quote on a parked lead; say why before the round trip
+    return html`<a class="crumb" href="#/lead/${raw(enc(l.lead))}">‹ ${l.lead}</a><div class="info">This lead is on the backburner — bring it back first, then quote it.</div>`;
   }
   if (l.status !== 'OPEN') {
     return html`<a class="crumb" href="#/lead/${raw(enc(l.lead))}">‹ ${l.lead}</a><div class="info">This lead is ${LEAD_STATUS_LABEL[l.status] || l.status} — a closed lead takes no quotes.</div>`;
@@ -5646,7 +5698,8 @@ function viewLead(id) {
         ${raw(chip(LEAD_STAGE_LABEL[l.stage] || l.stage, 'stage'))}
         ${raw(chip(PRI_LABEL[l.priority] || l.priority || '—', `pri-chip pri-${l.priority || 'MEDIUM'}`))}
         ${raw(chip(SOURCE_LABEL[l.source] || l.source || '—', 'out'))}
-        ${l.status !== 'OPEN' ? raw(chip(LEAD_STATUS_LABEL[l.status] || l.status, l.status === 'WON' ? 'ok' : 'bad')) : ''}
+        ${l.status !== 'OPEN' ? raw(chip(LEAD_STATUS_LABEL[l.status] || l.status, l.status === 'WON' ? 'ok' : isParked(l) ? 'hold' : 'bad')) : ''}
+        ${l.returned ? raw(chip('↩ back from backburner', 'warn')) : ''}
         ${l.stale ? raw(chip(l.stale === 'red' ? '🔴 stale' : '🟡 going stale', l.stale === 'red' ? 'bad' : 'warn')) : ''}
         ${raw(quoteChipHtml(l))}
         ${pend.length ? raw(chip(`⏳ ${pend.length} pending`, 'pending')) : ''}
@@ -5657,6 +5710,7 @@ function viewLead(id) {
       ${raw(pend.map((e) => html`<div class="pend-row"><span>${describeLead(e)} — by ${e.actor || 'someone'}</span>${raw(undoControl(e))}</div>`).join(''))}
       <div style="margin-top:6px">Applies at the next run — the board still shows the current truth.</div></div>`) : ''}
 
+    ${raw(parkedBanner(l))}
     ${l.stale_reason ? raw(html`<div class="note"><strong>Going stale</strong>${l.stale_reason}</div>`) : ''}
     ${l.suggest_dead ? raw('<div class="info">💀 Nothing has moved on this in a long time. Close it out or give it a next action.</div>') : ''}
     ${l.next_action ? raw(html`<div class="info"><strong>Next:</strong> ${l.next_action}</div>`) : ''}
@@ -5722,10 +5776,13 @@ function describeLead(e) {
   const p = pl(e);
   if (e.action === 'lead_close') {
     if (p.outcome === 'SPAM') return 'marked as spam — off the board at the next run';
+    if (p.outcome === 'BACKBURNER') return `on the backburner until ${fmtDate(p.until)} — off the board at the next run`;   // D143 BB12a
     if (sentDecline(e) || p.email) return 'declined by email — closes at the next run';   // D137 OT6
     return `closing as ${p.outcome}${p.reason ? ` — ${REASON_LABEL[p.reason] || p.reason}` : ''}`;
   }
   const bits = [];
+  if (p.wake) bits.push('bring back now — on the board at the next run');   // D143 BB4b
+  if (p.until) bits.push(`backburner until ${fmtDate(p.until)}`);            // D143 BB4c
   if (p.stage) bits.push(`stage → ${LEAD_STAGE_LABEL[p.stage] || p.stage}`);
   if (p.value != null) bits.push(`value ${fmtMoney(p.value)}`);
   if (p.assigned) bits.push(`assigned to ${p.assigned}`);
@@ -5738,6 +5795,7 @@ function describeLead(e) {
 }
 
 function leadStagePicker(l) {
+  if (isParked(l)) return '';   // D143 BB12c: a parked lead keeps its stage; it moves only once it is back
   const canEdit = canEditLead(role());
   if (!canEdit) {
     return html`<h2>Stage</h2>
@@ -5801,6 +5859,7 @@ function leadActions(l) {
   const canEdit = canEditLead(role());
   const o = leadOpts();
   const v = amount(l.value);
+  if (isParked(l)) return parkedActions(l, open, o);
 
   return html`
     <h2>Update</h2>
@@ -5847,13 +5906,79 @@ function leadActions(l) {
       <h2>Close it out</h2>
       <div class="actions">
         <button class="btn ghost danger-btn" type="button" data-sheet="lead-close" data-id="${l.lead}">Lost or dead</button>
+        ${canPark(l, role()) ? raw(html`<button class="btn ghost" type="button" data-sheet="lead-park" data-id="${l.lead}">Backburner</button>`) : ''}
         ${canDecline(l, role(), leadsSummary()) ? raw(html`<button class="btn ghost" type="button" data-sheet="lead-decline" data-id="${l.lead}">Out of territory</button>`) : ''}
         <button class="btn ghost" type="button" data-sheet="lead-spam" data-id="${l.lead}">🚫 Spam</button>
       </div>
       ${open === 'lead-close' ? raw(closeLeadForm(l, o)) : ''}
+      ${open === 'lead-park' && canPark(l, role()) ? raw(parkForm(l, 'park')) : ''}
       ${open === 'lead-decline' && canDecline(l, role(), leadsSummary()) ? raw(declineSheet(l)) : ''}
       ${open === 'lead-spam' ? raw(spamLeadForm(l)) : ''}
       <div class="form-note">A win is not closed here — move the stage to Invoiced and the engine marks it won.</div>`) : ''}`;
+}
+
+/* ---- D143 — the backburner ----
+ * A park is a lead_close with outcome BACKBURNER + `until` + `note` (BB2); while parked the lead
+ * takes a note (anyone), Bring back now (`wake: true`) and Change date (`until` + `note`) — BB4 —
+ * and the ordinary Lost or dead. Everything else on the page is not drawn (BB12c). */
+
+/** BB12c: `On the backburner until Feb 15: "<note>" (Kevin, Dec 2)`. */
+function parkedBanner(l) {
+  if (!isParked(l)) return '';
+  const b = l.backburner && typeof l.backburner === 'object' ? l.backburner : {};
+  const who = [b.by, b.since ? fmtDate(b.since) : null].filter(Boolean).join(', ');
+  return html`<div class="note bb-banner"><strong>${b.until ? `On the backburner until ${fmtDate(b.until)}` : 'On the backburner — back at the next run'}</strong>${b.note ? `“${b.note}”` : ''}${who ? ` (${who})` : ''}</div>`;
+}
+
+/** The park sheet (mode "park") and Change date (mode "redate") share the date + "What did they say?". */
+function parkForm(l, mode) {
+  const today = todayCentral();
+  const w = parkWindow(today);
+  const cur = mode === 'redate' && l.backburner && l.backburner.until ? l.backburner.until : '';
+  const chips = parkChips(today).map((c) => html`<button type="button" class="fchip" data-bb-chip="${c.date}">${c.label}</button>`).join('');
+  const action = mode === 'park' ? 'lead_close' : 'lead_update';
+  return html`
+    <form class="write sheet" data-action="${action}" data-id="${l.lead}" data-mode="${mode}">
+      ${mode === 'park' ? raw('<input type="hidden" name="outcome" value="BACKBURNER">') : ''}
+      <label for="bb-until">${mode === 'park' ? 'Back on the board' : 'New date'}</label>
+      <div class="fchips" role="group" aria-label="Quick dates">${raw(chips)}</div>
+      <input id="bb-until" name="until" type="date" required min="${w.min}" max="${w.max}" value="${cur}">
+      <label for="bb-note">What did they say?</label>
+      <textarea id="bb-note" name="note" required maxlength="${PARK_NOTE_MAX}" placeholder="budget opens in March, call then"></textarea>
+      ${raw(sheetButtons(mode === 'park' ? 'Park it' : 'Change the date'))}
+      <div class="form-note">${mode === 'park'
+        ? 'It leaves the board and the scoreboard at the next run, and comes back on its own that morning at the stage it left.'
+        : 'Up to six months from today. The new date lands at the next run.'}</div>
+    </form>`;
+}
+
+function parkedActions(l, open, o) {
+  const canEdit = canEditLead(role());
+  return html`
+    <h2>Update</h2>
+    <div class="actions row">
+      ${canEdit ? raw(html`<button class="btn" type="button" data-sheet="lead-wake" data-id="${l.lead}">Bring back now</button>`) : ''}
+      ${canEdit ? raw(html`<button class="btn ghost" type="button" data-sheet="lead-redate" data-id="${l.lead}">Change date</button>`) : ''}
+      ${canCloseLead(role()) ? raw(html`<button class="btn ghost danger-btn" type="button" data-sheet="lead-close" data-id="${l.lead}">Lost or dead</button>`) : ''}
+      <button class="btn ghost" type="button" data-sheet="lead-note" data-id="${l.lead}">Add a note</button>
+    </div>
+    ${open === 'lead-wake' && canEdit ? raw(html`
+      <form class="write sheet" data-action="lead_update" data-id="${l.lead}" data-mode="wake">
+        <input type="hidden" name="wake" value="true">
+        <label for="bw-note">Note (optional)</label>
+        <textarea id="bw-note" name="note" placeholder="they called back"></textarea>
+        ${raw(sheetButtons('Bring it back'))}
+        <div class="form-note">Back on the board at the next run, at ${LEAD_STAGE_LABEL[l.stage] || l.stage}, with a fresh clock.</div>
+      </form>`) : ''}
+    ${open === 'lead-redate' && canEdit ? raw(parkForm(l, 'redate')) : ''}
+    ${open === 'lead-close' && canCloseLead(role()) ? raw(closeLeadForm(l, o)) : ''}
+    ${open === 'lead-note' ? raw(html`
+      <form class="write sheet" data-action="lead_update" data-id="${l.lead}" data-mode="note">
+        <label for="ln-note">Note</label>
+        <textarea id="ln-note" name="note" required placeholder="what happened"></textarea>
+        ${raw(sheetButtons('Add the note'))}
+        <div class="form-note">Notes land in the lead's file at the next run; yours shows as pending until then.</div>
+      </form>`) : ''}`;
 }
 
 /** D84 — a bot in the web form is not a lead that went nowhere; it was never a lead.
@@ -7734,6 +7859,20 @@ document.addEventListener('click', async (ev) => {
     return;
   }
   if (ev.target.closest('[data-closed-toggle]')) { ui.showClosedLeads = !ui.showClosedLeads; render(); return; }
+  if (ev.target.closest('[data-bb-toggle]')) { ui.showBackburner = !ui.showBackburner; render(); return; }   // D143
+  if (ev.target.closest('[data-bb-open]')) {   // D143 BB12e: the scoreboard row opens the strip
+    ui.showBackburner = true;
+    render();
+    const h = $('#bb-strip');
+    if (h && h.scrollIntoView) h.scrollIntoView({ block: 'start' });
+    return;
+  }
+  const bbChip = ev.target.closest('[data-bb-chip]');
+  if (bbChip) {   // D143 BB12a: a quick date fills the picker; nothing is sent
+    const input = bbChip.closest('form') && bbChip.closest('form').querySelector('[name=until]');
+    if (input) input.value = bbChip.dataset.bbChip;
+    return;
+  }
   if (ev.target.closest('[data-score-toggle]')) { ui.showScore = !scoreOpen(); render(); return; }
   if (ev.target.closest('[data-insights-toggle]')) { ui.showInsights = !ui.showInsights; render(); return; }
 
@@ -8324,10 +8463,11 @@ function eventBody(action, form, fd) {
   if (action === 'lead_update') {
     // Only the keys being changed travel (§5). `data-mode` says which sheet.
     const payload = { lead: form.dataset.id };
-    for (const k of ['stage', 'note', 'next_action', 'assigned', 'priority', 'demo_date', 'demo_serial', 'invoice', 'po']) {
+    for (const k of ['stage', 'note', 'next_action', 'assigned', 'priority', 'demo_date', 'demo_serial', 'invoice', 'po', 'until']) {
       const v = s(k);
       if (v) payload[k] = v;
     }
+    if (s('wake') === 'true') payload.wake = true;   // D143 BB4b: the literal true
     const val = s('value');
     if (val !== '') payload.value = Number(val);
     const l = leadById(leads(), form.dataset.id);
@@ -8336,6 +8476,9 @@ function eventBody(action, form, fd) {
   if (action === 'lead_close') {
     const outcome = s('outcome');
     const l = leadById(leads(), form.dataset.id);
+    if (outcome === 'BACKBURNER') {   // D143 BB2: a park — the come-back day and what they said, no reason
+      return { serial: l && l.serial ? l.serial : null, payload: { lead: form.dataset.id, outcome, reason: null, note: s('note'), until: s('until') } };
+    }
     return {
       serial: l && l.serial ? l.serial : null,
       // A DEAD lead has no reason to give — that IS the reason. Sending the
@@ -8607,6 +8750,12 @@ document.addEventListener('submit', async (ev) => {
     render();
     return;
   }
+  // D143: the picker holds BB2's window, but a typed date can get past it — the engine refuses it too.
+  if ((action === 'lead_close' && form.dataset.mode === 'park') || (action === 'lead_update' && form.dataset.mode === 'redate')) {
+    const problem = parkDateProblem(String(fd.get('until') || '').trim(), todayCentral())
+      || (String(fd.get('note') || '').trim() ? null : 'Say what they told you — it is what Kevin reads when it comes back.');
+    if (problem) { ui.msg = { tone: 'bad', text: problem }; render(); return; }
+  }
   // D64: the picker caps at today, but a typed date can still get past it. The
   // engine refuses a future date too — this just says so before the round trip.
   if (action === 'rental_update') {
@@ -8726,6 +8875,9 @@ document.addEventListener('submit', async (ev) => {
           : `"${form.dataset.label}" marked repaired — lands at the next run.`))   // D132
         || (verb === 'INSPECT' && INSPECT_MSG[form.dataset.step])
         || (action === 'work_order' && woMsg(form, payload)) || (action === 'stock_order' && K_MSG[form.dataset.verb]) || (action === 'lead_close' && form.dataset.mode === 'spam' && 'Marked as spam — it comes off the board at the next run.')
+        || (action === 'lead_close' && form.dataset.mode === 'park' && `On the backburner until ${fmtDate(payload.until)} — off the board at the next run.`)   // D143
+        || (action === 'lead_update' && form.dataset.mode === 'wake' && 'Back on the board at the next run.')
+        || (action === 'lead_update' && form.dataset.mode === 'redate' && `The new date (${fmtDate(payload.until)}) lands at the next run.`)
         || (action === 'unit_listing' && (payload.listed ? 'Goes on the website after the next run — the site takes a few minutes to rebuild.' : 'Comes off the website after the next run.')) || SUBMIT_MSG[action] || 'Applies at the next run.' };
       render();
     }
