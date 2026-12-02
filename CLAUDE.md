@@ -52,8 +52,8 @@ If real data ever looks wrong, **report it — never "fix" data**. The vault win
 The spec is the whole job. Write the smallest diff that does it.
 
 - **Reuse first.** Use what the spec names and what is already in this repo before writing anything new.
-- **Add nothing the spec didn't ask for:** no new state, setting, option, flag, file, dependency or abstraction, and no handling for cases the spec doesn't name.
-- **If the spec seems to need more** (a missing case, a second state, a new helper), stop and say so in your report. Don't build it on your own judgment.
+- **Add nothing the spec didn't ask for:** no new state, setting, option, flag or dependency, and no handling for cases neither the spec nor this file names.
+- **If the spec seems to need more** (a missing case, a second state), stop and say so in your report. Don't build it on your own judgment.
 
 ## Repo layout
 
