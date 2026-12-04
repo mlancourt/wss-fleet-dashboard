@@ -131,7 +131,7 @@ Auth: crew endpoints take the token (`?t=` or `Authorization: Bearer`); admin en
 | `POST /api/admin/catalog` | secret | D83: the engine's push → KV `catalog`; 400 on a `net`/`disc` key anywhere (by path) |
 | `GET /api/admin/quotepdf/:token` | secret | D83: a sent quote's PDF, for the engine to file beside the Q file |
 | `GET /q/:token.pdf` · `GET /q/:token/o.gif` | **none** — the 32-hex token is the auth | D83: the customer's PDF (Viewed) and open pixel (Opened); mint `quote_view` as actor `customer`; 30/min/IP; HEAD / crew `?t=` never stamp; unknown → 404 plain text |
-| `POST /api/resend/webhook` | Svix signature (`RESEND_WEBHOOK_SECRET`) | D83: delivered / bounced / complained → `quoteview:` stamp + `quote_view` event; unmatched = 200 |
+| `POST /api/resend/webhook` | Svix signature (`RESEND_WEBHOOK_SECRET`) | D83: delivered / bounced / complained → `quoteview:` stamp + `quote_view` event; unmatched = 200. D148: Resend sends one event per recipient; a `delivered` whose `data.to` is not the quote's `to` is the sender's Bcc copy and is ignored |
 
 CORS: allow origins `https://fleet.wisconsinscrubandsweep.com` and `https://mlancourt.github.io` (pre-DNS testing), plus `http://localhost:*` in dev. Handle preflight.
 

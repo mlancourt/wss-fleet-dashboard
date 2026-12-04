@@ -432,6 +432,16 @@ await check('Resend webhook: Svix-verified; delivered / bounced stamp the quote 
   assert.equal(bs.bounce_reason, 'mailbox does not exist');
   const be = (await qEvents()).find((e) => e.payload.kind === 'bounced');
   assert.equal(be.payload.reason, 'mailbox does not exist'); assert.equal(be.actor, 'customer');
+  // D148 — one event per recipient: the sender's Bcc copy is not the customer's delivery.
+  const r2 = await env.FLEET_KV.get(`quote:${t2}`, 'json');
+  assert.notEqual(String(r2.mailbox).toLowerCase(), String(r2.to).toLowerCase());
+  const bccDeliv = JSON.stringify({ type: 'email.delivered', created_at: '2026-10-08T15:45:00.000Z', data: { email_id: 'fake-resend-2', to: [r2.mailbox] } });
+  const bc = await asJson(await call('POST', '/api/resend/webhook', { body: bccDeliv, headers: await signed(bccDeliv) }));
+  assert.equal(bc.status, 200); assert.equal(bc.body.ignored, 'not the customer');
+  assert.equal((await env.FLEET_KV.get(`quoteview:${t2}`, 'json')).delivered_at, undefined, 'the Bcc copy stamps nothing');
+  assert.equal((await qEvents()).filter((e) => e.payload.kind === 'delivered').length, 1, 'and mints no event');
+  const custDeliv = JSON.stringify({ type: 'email.delivered', created_at: '2026-10-08T15:46:00.000Z', data: { email_id: 'fake-resend-1', to: [String((await env.FLEET_KV.get(`quote:${t}`, 'json')).to).toUpperCase()] } });
+  assert.equal((await asJson(await call('POST', '/api/resend/webhook', { body: custDeliv, headers: await signed(custDeliv) }))).body.kind, 'delivered', 'the customer, any letter case, counts');
   const other = JSON.stringify({ type: 'email.delivered', data: { email_id: 'someone-elses-mail', tags: [{ name: 'quote', value: 'Q9999' }] } });
   const o = await asJson(await call('POST', '/api/resend/webhook', { body: other, headers: await signed(other) }));
   assert.equal(o.status, 200); assert.equal(o.body.ignored, 'not a quote');

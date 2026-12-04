@@ -2943,6 +2943,13 @@ async function resendWebhook({ request, env }) {
   if (!token && typeof d.email_id === 'string') token = await env.FLEET_KV.get(`quoteemail:${d.email_id}`);
   const rec = token ? await env.FLEET_KV.get(`quote:${token}`, 'json') : null;
   if (!rec) return json({ ok: true, ignored: 'not a quote' });
+  // D148: Resend sends one event per recipient and data.to names that recipient. The sender's own
+  // Bcc copy landing is not the customer's delivery (Q2053: refused by iCloud, "delivered" to Kevin).
+  // No data.to on the event → counted, as before.
+  if (kind === 'delivered' && Array.isArray(d.to) && d.to.length
+      && !d.to.some((a) => String(a).toLowerCase() === String(rec.to).toLowerCase())) {
+    return json({ ok: true, ignored: 'not the customer' });
+  }
 
   const at = typeof evt.created_at === 'string' ? evt.created_at : new Date().toISOString();
   const reason = kind === 'bounced'
