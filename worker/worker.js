@@ -162,7 +162,7 @@ const DRIVERS = new Set(['Matt', 'Kevin', 'Josh', 'Zac']);
 // schema 5 — leads. Same rule as every list above: membership only. Whether a
 // lead may legally move to this stage today is the vault's call, never ours.
 const LEAD_STAGES = new Set(['RECEIVED', 'CONTACTED', 'QUOTED', 'DEMO-SCHEDULED', 'DEMO-DONE', 'PO-RECEIVED', 'INVOICED']);   // +PO-RECEIVED, D55
-const LEAD_SOURCES = new Set(['WEB-FORM', 'PAID-SEARCH', 'PHONE', 'EMAIL', 'WALK-IN', 'REFERRAL', 'OUTBOUND', 'SERVICE-UPSELL', 'MACHINIO', 'WEB-CHAT', 'VOICEMAIL']);   // WEB-CHAT: D82 · VOICEMAIL: D123 (Wren, voicemail intake)
+const LEAD_SOURCES = new Set(['WEB-FORM', 'PAID-SEARCH', 'PHONE', 'EMAIL', 'WALK-IN', 'REFERRAL', 'OUTBOUND', 'SERVICE-UPSELL', 'MACHINIO', 'WEB-CHAT']);   // WEB-CHAT: D82 · D149: a voicemail is PHONE
 const LEAD_INTERESTS = new Set(['SALE-NEW', 'SALE-USED', 'RENTAL', 'SERVICE', 'PARTS']);
 const LOST_REASONS = new Set(['PRICE', 'COMPETITOR', 'NO-BUDGET', 'TIMING', 'OUT-OF-AREA', 'OTHER']);   // OUT-OF-AREA: D137
 const LEAD_OUTCOMES = new Set(['LOST', 'DEAD', 'SPAM', 'BACKBURNER']);  // WON is reached by moving to INVOICED, not by closing; SPAM (D84) = never a lead; BACKBURNER (D143) = parked with a date, not closed
@@ -171,7 +171,7 @@ const ASSIGNEES = new Set(['Kevin', 'Matt']);
 // D88 — parts orders (Parts-Site-Spec §2/§3). The engine ships the same lists in
 // parts_summary; these are the Worker's copy, shape only.
 const P_STAGES = new Set(['REQUESTED', 'QUOTED', 'APPROVED', 'ORDERED', 'IN-TRANSIT', 'DELIVERED']);
-const P_SOURCES = new Set(['PHONE', 'EMAIL', 'WEB-CART', 'WEB-FORM', 'WALK-IN', 'SERVICE', 'WEB-CHAT', 'VOICEMAIL']);   // WEB-CHAT: D99 (site chat parts hand-off) · VOICEMAIL: D123
+const P_SOURCES = new Set(['PHONE', 'EMAIL', 'WEB-CART', 'WEB-FORM', 'WALK-IN', 'SERVICE', 'WEB-CHAT']);   // WEB-CHAT: D99 (site chat parts hand-off) · D149: a voicemail is PHONE
 const P_TERMS = new Set(['CASH', 'ACCOUNT']);
 const P_SUPPLY = new Set(['VENDOR', 'SHOP-STOCK']);
 const P_SHIP_TO = new Set(['CUSTOMER', 'SHOP']);
