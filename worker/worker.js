@@ -2857,6 +2857,20 @@ async function logOpener(env, token, request, kind, at, stamps) {
 }
 
 /**
+ * T-04, the filter (Matt 2026-12-14): a pixel fetch no person made never stamps
+ * Opened. Two shapes in two weeks of `quoteua:`: a mail gateway inside 10 s of
+ * delivery, and a bare `Mozilla/5.0` (Apple Mail's privacy preload, which fetches
+ * whether or not anyone reads). The fetch is still recorded in `quoteua:` and a
+ * later real open stamps as usual. The PDF (Viewed) is not filtered: no machine
+ * fetched one.
+ */
+function machineOpen(ua, deliveredAt) {
+  if (String(ua || '').trim() === 'Mozilla/5.0') return true;
+  const d = typeof deliveredAt === 'string' ? Date.parse(deliveredAt) : NaN;
+  return Number.isFinite(d) && Date.now() - d < 10000;
+}
+
+/**
  * GET /q/<token>.pdf and /q/<token>/o.gif — what the customer's email links to.
  * PDF = Viewed (reliable), pixel = Opened (best effort). An expired quote still
  * serves: it says valid-through on its face. A HEAD never stamps (link
@@ -2873,8 +2887,9 @@ async function customerQuote({ request, env, url, token, kind }) {
   if (kind === 'gif') {
     if (!head && !crew) {
       let first = null;
+      const ua = request.headers.get('User-Agent');
       const stamps = await stampQuote(env, token, (s) => {
-        if (s.opened_at) return null;
+        if (s.opened_at || machineOpen(ua, s.delivered_at)) return null;
         first = s.opened_at = new Date().toISOString();
         return s;
       });

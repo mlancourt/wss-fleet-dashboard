@@ -1414,5 +1414,27 @@ await check('T-04: a quoteua write that fails never fails the customer — the P
   assert.equal(await env.FLEET_KV.get(`quoteua:${t}`), null);
 });
 
+await check('T-04 filter: a pixel fetch inside 10 s of delivery or from a bare Mozilla/5.0 never stamps Opened; still recorded; a later real open stamps; the PDF is not filtered', async () => {
+  const r = await sendD('draftFFFF0003');
+  const t = r.body.result.token;
+  const key = `quoteview:${t}`;
+  const deliver = async (msAgo) => { const st = { ...(await env.FLEET_KV.get(key, 'json')), delivered_at: new Date(Date.now() - msAgo).toISOString() }; await env.FLEET_KV.put(key, JSON.stringify(st), { metadata: st }); };
+  const opens = async () => (await qEvents()).filter((e) => e.payload.kind === 'opened' && e.payload.token === t).length;
+  await deliver(2000);
+  assert.equal((await custGet('GET', `/q/${t}/o.gif`, 'Mozilla/5.0 (Windows NT 10.0) Chrome/42.0.2311.135 Safari/537.36 Edge/12.246')).status, 200, 'the scanner still gets its GIF');
+  assert.equal((await env.FLEET_KV.get(key, 'json')).opened_at, undefined, '2 s after delivery: not a person');
+  await deliver(90000);
+  await custGet('GET', `/q/${t}/o.gif`, 'Mozilla/5.0');
+  assert.equal((await env.FLEET_KV.get(key, 'json')).opened_at, undefined, 'a bare Mozilla/5.0: the privacy preload');
+  assert.equal(await opens(), 0, 'no opened event from either');
+  assert.equal((await env.FLEET_KV.get(`quoteua:${t}`, 'json')).length, 2, 'both are still recorded');
+  await custGet('GET', `/q/${t}/o.gif`, 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148');
+  assert.ok((await env.FLEET_KV.get(key, 'json')).opened_at, 'a real client 90 s later stamps Opened');
+  assert.equal(await opens(), 1);
+  await deliver(2000);
+  await custGet('GET', `/q/${t}.pdf`, 'Mozilla/5.0');
+  assert.equal((await env.FLEET_KV.get(key, 'json')).viewed_count, 1, 'the PDF route is untouched');
+});
+
 globalThis.fetch = realFetch;
 console.log(`${passed} checks passed.`);
