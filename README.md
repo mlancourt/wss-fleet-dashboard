@@ -630,7 +630,7 @@ curl -s -X POST $W/api/admin/events/ack -H "X-Admin-Secret: $S" -H 'Content-Type
 | `GET /api/admin/docs` | secret | `{count, docs:[…docmeta…]}` oldest first |
 | `GET /api/customers` · `GET /api/customer/:id` | token (owner/sales/service — D128) | D115: the QuickBooks customer index · one card (last 5 sales docs). `403` intake, `503` before the engine's first push, `404` unknown |
 | `POST /api/admin/customers` | `X-Admin-Secret` | D115: the engine's push — `{built, index, cards: {id: card}, removed: [ids]}`; writes `customers:index` + `cust:<id>`; 400 on a cost-shaped key |
-| `GET /api/catalog` | token (sales/owner) | D83: the quote composer's catalog + `tax_rate`, `valid_days`, your own `sender`. `403` service/intake, `401` no token, `503` before the engine's first push |
+| `GET /api/catalog` | token (sales/owner) | D83: the quote composer's catalog + `valid_days`, your own `sender`. `403` service/intake, `401` no token, `503` before the engine's first push |
 | `POST /api/admin/catalog` | secret | D83: the engine's push (only when its hash moves). `400` on a `net`/`disc` key anywhere, by path |
 | `GET /api/admin/quotepdf/<token>` | secret | D83: a sent quote's PDF bytes (the engine files it beside the Q file) |
 | `GET /q/<token>.pdf` · `GET /q/<token>/o.gif` | **none** (the token is the auth) | D83: what the customer's email links to — the PDF (stamps Viewed, counted) and the open pixel (Opened, first only). Mint `quote_view` events as actor `customer`. 30/min/IP → `429`. HEAD and a crew `?t=` never stamp. Unknown token → `404` plain text |
@@ -662,8 +662,8 @@ npx wrangler secret put RESEND_WEBHOOK_SECRET --config worker/wrangler.toml   # 
 
 A token whose name is not in it gets `403 no sending mailbox` before anything is
 minted. Until `RESEND_API_KEY` is set, `quote_send` answers `503` — the safe
-default right after a deploy. (D94, 2026-10-14: there is no `WSS_TAX_RATE` any more —
-a quote carries no tax figure; the invoice computes it at the ship-to county's rate.)
+default right after a deploy. (There is no `WSS_TAX_RATE`: since D151 the five quote rates live in `TAX_RATES`,
+`docs/quote-email.js`; the invoice still computes its own tax.)
 
 **Register the webhook (Resend dashboard → Webhooks → Add endpoint):**
 `https://wss-fleet-worker.mlancourt.workers.dev/api/resend/webhook`, events
