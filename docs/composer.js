@@ -15,8 +15,8 @@
  */
 import {
   renderQuoteEmail, quoteTotals, fmtUsd, defaultSubject, NUMBER_PLACEHOLDER, esc, BANNER_PATH,
-  DEFAULT_VALID_DAYS, TAX_NOTE_LINE, TAX_EXEMPT_LINE, RENTAL_TERMS, TERM_LABEL, TERM_SHORT, SHORT_TERMS,
-  declinePrefill, renderDeclineEmail,
+  DEFAULT_VALID_DAYS, RENTAL_TERMS, TERM_LABEL, TERM_SHORT, SHORT_TERMS,
+  declinePrefill, renderDeclineEmail, TAX_RATES, taxGuess, isTaxRate, taxChoiceLabel, taxSentence,
 } from './quote-email.js';
 import { isTracked } from './quotes.js';
 
@@ -193,10 +193,24 @@ export function newDraftId() {
   return Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
 }
 
+/* D151 QT6/QT7 — the sales tax chips under the Tax toggle. `draft.taxRate` = null (nothing picked: Send is blocked),
+ * NOT_CALCULATED (the sixth chip — D94's quote, no tax_rate sent) or one of the five rates. A new draft starts on the
+ * offer taxGuess() makes from the lead's site, never on Not calculated; `taxOffer` keeps where it came from. */
+export const NOT_CALCULATED = 'none';
+export const TAX_PICK_PROBLEM = 'Pick a sales tax rate';
+/** A chip tap: "none" → Not calculated, else one of the five rates; anything else picks nothing. */
+export function pickTaxRate(draft, raw) {
+  const r = raw === NOT_CALCULATED ? NOT_CALCULATED : Number(raw);
+  if (r === NOT_CALCULATED || (raw !== '' && isTaxRate(r))) draft.taxRate = r;
+  return draft.taxRate;
+}
+
 export function newDraft(lead) {
+  const offer = taxGuess(lead.site);
   return {
     draftId: newDraftId(),
     lead: lead.lead, to: lead.email || '', cc: '', subject: null, query: '', brand: null,
+    taxRate: offer ? offer.rate : null, taxOffer: offer,
     lines: [], freight: '', tax: true, note: noteTemplate(lead, null, lead.interest === 'RENTAL'), noteTouched: false,
     open: new Set(), view: 'edit', confirm: false, sending: false, error: null, seq: 0,
     // D100: the rental half — zone (auto from the lead's city), delivery / pick-up (auto from the zone, editable), add-on search.
@@ -413,7 +427,8 @@ export function draftPayload(draft) {
   if (f != null) lines.push({ kind: 'freight', description: 'Freight', qty: 1, unit: f });
   return {
     lead: draft.lead, to: String(draft.to || '').trim(), cc: ccList(draft), subject: subjectOf(draft),
-    lines, tax: !!draft.tax, note: String(draft.note || ''), valid_days: DEFAULT_VALID_DAYS,
+    lines, tax: !!draft.tax, ...(draft.tax && isTaxRate(draft.taxRate) ? { tax_rate: draft.taxRate } : {}),   // D151 QT2: no key = Not calculated
+    note: String(draft.note || ''), valid_days: DEFAULT_VALID_DAYS,
     ...(draft.draftId ? { draft_id: draft.draftId } : {}),
     ...(draft.revises ? { revises: draft.revises.number } : {}),   // D142 RQ7 — the Worker checks it and reads the old date itself
   };
@@ -464,6 +479,8 @@ export function reviseDraft(rec, lead, catalog) {
   d.to = typeof rec.to === 'string' && rec.to ? rec.to : d.to;
   d.cc = (Array.isArray(rec.cc) ? rec.cc : []).join(', ');
   d.tax = rec.tax !== false;
+  // D151 QT9: select what was sent — its rate, or Not calculated on a taxable record with none (every pre-D151 quote).
+  if (d.tax) d.taxRate = isTaxRate(rec.tax_rate) ? rec.tax_rate : rec.tax_rate == null ? NOT_CALCULATED : null;
   const notCarried = [];
   const lines = (Array.isArray(rec.lines) ? rec.lines : []).filter((l) => l && typeof l === 'object');
   if (lines.length && lines[lines.length - 1].kind === 'freight') d.freight = money2(lines.pop().unit);
@@ -565,6 +582,7 @@ export function draftProblem(draft) {
     if (Number.isNaN(parseMoney(draft.pickup))) return 'Pick-up is a dollar amount — or tick self-pickup.';
   }
   if (String(draft.note || '').length > 4000) return 'The note is over 4,000 characters.';
+  if (draft.tax && draft.taxRate == null) return TAX_PICK_PROBLEM;   // D151 QT6
   return null;
 }
 
@@ -575,7 +593,7 @@ export function draftTotals(draft) {
     ...l, unit: typeof l.unit === 'number' && isFinite(l.unit) ? l.unit : 0,
     options: (l.options || []).map((o) => ({ ...o, unit: typeof o.unit === 'number' && isFinite(o.unit) ? o.unit : 0 })),
   }));
-  return quoteTotals(clean, p.tax);
+  return quoteTotals(clean, p.tax, p.tax_rate);
 }
 
 /** renderQuoteEmail's input for the preview: no number, no PDF link, NO pixel.
@@ -599,7 +617,7 @@ export function previewInput(draft, lead, catalog, { today, expires, me, listing
     number: null, date: today, expires, valid_days: DEFAULT_VALID_DAYS,
     customer: lead.customer, contact: lead.contact, to: p.to,
     sender: (catalog && catalog.sender) || { name: (me && me.name) || '' },
-    lines, tax: p.tax, tax_rate: null,
+    lines, tax: p.tax, tax_rate: p.tax_rate == null ? null : p.tax_rate,
     note: p.note, business: (catalog && catalog.business) || null, pdf_url: null, pixel_url: null, banner_url: BANNER_PATH,
     listings,
     ...(draft.revises ? { revises: draft.revises } : {}),   // D142 RQ8 — the line the send carries, from the same record
@@ -763,6 +781,11 @@ export function deliveryHtml(draft, catalog) {
 
 export function totalsHtml(draft, catalog) {
   const t = draftTotals(draft);
+  if (t.tax_rate != null) {   // D151 QT6: Subtotal $X · Est. WI sales tax (5.9%) $Y · Total $Z
+    return `
+    <div class="qc-sum-row"><span>Subtotal ${fmtUsd(t.subtotal)}</span><span>${t.tax_rate > 0 ? `Est. WI sales tax (${t.tax_rate}%) ${fmtUsd(t.tax)}` : 'No WI sales tax — out of state'}</span></div>
+    <div class="qc-sum-row qc-total"><span>Total</span><span>${fmtUsd(t.total)}</span></div>`;
+  }
   return `
     <div class="qc-sum-row"><span>Subtotal ${fmtUsd(t.subtotal)}</span><span>${draft.tax ? '+ WI sales tax at invoicing' : 'Tax exempt'}</span></div>
     <div class="qc-sum-row qc-total"><span>Total (before tax)</span><span>${fmtUsd(t.total)}</span></div>`;
@@ -792,6 +815,19 @@ function barHtml(draft, catalog) {
       <div class="qc-sum" id="qc-sum">${totalsHtml(draft, catalog)}</div>
       ${actions}
     </div>`;
+}
+
+/** D151 QT6/QT7: the six chips (taxable only), where the offer came from, and the sentence the quote will carry. */
+export function taxChipsHtml(draft) {
+  const picked = draft.tax ? draft.taxRate : false;
+  const chips = draft.tax ? TAX_RATES.map((x) => {
+    const v = x.rate == null ? NOT_CALCULATED : x.rate;
+    const on = picked === v;
+    return `<button type="button" class="chipbtn${on ? ' on' : ''}" aria-pressed="${on}" data-qc="tax-rate" data-rate="${attr(v)}">${esc(taxChoiceLabel(x))}</button>`;
+  }).join('') : '';
+  const offer = draft.tax && draft.taxOffer ? `<div class="form-note">Offered from the site address: ${esc(draft.taxOffer.from)}</div>` : '';
+  const line = picked == null ? '' : `<div class="form-note">The quote will read "${esc(taxSentence(draft.tax, picked))}".</div>`;
+  return `${chips ? `<div class="qc-brands qc-taxrates">${chips}</div>` : ''}${offer}${line}`;
 }
 
 /** The email as it will send, minus the number and the pixel. */
@@ -854,8 +890,8 @@ export function composerView(draft, lead, cat, opts = {}) {
     <section class="card qc-sec">
       <label>Freight<input data-qc-field="freight" inputmode="decimal" value="${attr(draft.freight)}" placeholder="leave empty to leave it off"></label>
       <label class="qc-chk qc-tax"><input type="checkbox" data-qc="tax"${draft.tax ? ' checked' : ''}>
-        <span>Taxable — the invoice adds WI sales tax at the ship-to county's rate</span></label>
-      <div class="form-note">The quote will read "${esc(draft.tax ? TAX_NOTE_LINE : TAX_EXEMPT_LINE)}". No tax figure is quoted.</div>
+        <span>${draft.tax ? 'Taxable' : 'Tax exempt — certificate on file'}</span></label>
+      ${taxChipsHtml(draft)}
     </section>
 
     <section class="card qc-sec">

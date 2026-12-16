@@ -4415,7 +4415,10 @@ await check('D83: the composer renders from the catalog — To prefilled, note t
   const edit = await renderRoute('#/lead/L1005/quote');
   assert.ok(edit.includes('Kodiak KX20 Walk-Behind Scrubber (20&quot; Disk)') || edit.includes('Kodiak KX20 Walk-Behind Scrubber (20" Disk)'));
   assert.ok(edit.includes('Squeegees - 20 Inch Deck') && !edit.includes('Squeegees - 17 Inch Deck'), 'options filtered to the 20" deck');
-  assert.ok(edit.includes('$5,455.00') && edit.includes('+ WI sales tax at invoicing') && edit.includes('Total (before tax)') && !edit.includes('$300.03') && !edit.includes('$5,755.03'), 'D94: 5400 + 55, no tax figure — the invoice computes it');
+  // D151: the lead's site ("Kenosha WI") offers 5.5% (QT7) — preselected, with where it came from; 5455 × 5.5% = 300.025 → $300.03 (half up).
+  assert.ok(edit.includes('$5,455.00') && edit.includes('Est. WI sales tax (5.5%) $300.03') && edit.includes('$5,755.03') && !edit.includes('Total (before tax)'), 'D151 QT6: the estimate in the summary');
+  assert.ok(edit.includes('Offered from the site address: WI') && /class="chipbtn on" aria-pressed="true" data-qc="tax-rate" data-rate="5.5"/.test(edit), 'D151 QT7: the offer is the selected chip');
+  assert.equal((edit.match(/data-qc="tax-rate"/g) || []).length, 6, 'D151 QT6: six chips');
   assert.ok(!/data-qc="send" disabled/.test(edit), 'Send is live once the quote is whole');
   d.view = 'preview';
   const pv = await renderRoute('#/lead/L1005/quote');

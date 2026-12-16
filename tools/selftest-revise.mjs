@@ -18,6 +18,7 @@ import { overlayQuote, overlayLeads, quoteState, quoteStateLong, quoteChipText, 
 import {
   newDraft, addMachine, addRental, addAddon, addPmLine, addText, toggleOption, groupsFor, syncPrice, setTerm, setSelfPickup, removeLine,
   draftPayload, draftProblem, previewInput, subjectOf, composerView, pmChips, reviseDraft, reviseTarget, reviseNoteTemplate, SURCHARGE_NOTE,
+  pickTaxRate, NOT_CALCULATED,
 } from '../docs/composer.js';
 
 let passed = 0;
@@ -114,7 +115,7 @@ await env.FLEET_KV.put('snapshot', JSON.stringify(SNAP));
 function pdfText(bytes) {
   const raw = Buffer.from(bytes).toString('latin1');
   let out = '';
-  for (const m of raw.matchAll(/stream\r?\n([\s\S]*?)\r?\nendstream/g)) {
+  for (const m of raw.matchAll(/stream\r?\n([\s\S]*?)\nendstream/g)) {
     let body;
     try { body = zlib.inflateSync(Buffer.from(m[1], 'latin1')).toString('latin1'); } catch { body = m[1]; }
     for (const h of body.matchAll(/<([0-9A-Fa-f]+)>\s*Tj/g)) out += Buffer.from(h[1], 'hex').toString('latin1') + '\n';
@@ -127,6 +128,7 @@ const workerFilled = (lines) => JSON.parse(JSON.stringify(lines)).map((l) => { d
 const plain = (x) => JSON.parse(JSON.stringify(x));
 /** Compose → send through the Worker → read the record back. → {number, rec, draft} */
 async function sendDraft(d) {
+  if (d.tax && d.taxRate == null) pickTaxRate(d, NOT_CALCULATED);   // D151: the fixture lead's site ("Ixonia") makes no offer — today's quote
   assert.equal(draftProblem(d), null, draftProblem(d));
   const r = await send(draftPayload(d));
   assert.equal(r.status, 201, JSON.stringify(r.body));
@@ -243,12 +245,13 @@ toggleOption(d1, x1.id, groupsFor(CAT, x1)[1].items[0]);
 x1.qty = '2'; x1.discount = '543'; syncPrice(x1, 'discount'); x1.note = 'Delivery included.';
 const F1 = await sendDraft(d1);
 
-await check('RQ2: GET /api/quote/<Qn> — owner + sales get exactly {number, lead, date, to, cc, lines, tax, valid_days}; service / intake 403; no token 401; unknown 404; malformed 400; nothing written', async () => {
+await check('RQ2: GET /api/quote/<Qn> — owner + sales get exactly {number, lead, date, to, cc, lines, tax, tax_rate, valid_days}; service / intake 403; no token 401; unknown 404; malformed 400; nothing written', async () => {
   const before = JSON.stringify([...env.FLEET_KV._m.entries()].filter(([k]) => !k.startsWith('rl:')).map(([k, v]) => [k, typeof v === 'string' ? v : v.length]));
   for (const role of ['owner', 'sales']) {
     const r = await readQuote(F1.number, role);
     assert.equal(r.status, 200, role);
-    assert.deepEqual(Object.keys(r.body).sort(), ['cc', 'date', 'lead', 'lines', 'number', 'tax', 'to', 'valid_days']);
+    assert.deepEqual(Object.keys(r.body).sort(), ['cc', 'date', 'lead', 'lines', 'number', 'tax', 'tax_rate', 'to', 'valid_days'], 'D151 QT9: + tax_rate');
+    assert.equal(r.body.tax_rate, null, 'a Not calculated quote reads back null');
     assert.equal(r.body.number, F1.number); assert.equal(r.body.lead, 'L1034'); assert.equal(r.body.to, 'pat@example.com');
     assert.ok(/^\d{4}-\d{2}-\d{2}$/.test(r.body.date)); assert.equal(r.body.valid_days, 30); assert.equal(r.body.tax, true);
     const txt = JSON.stringify(r.body);
@@ -438,6 +441,45 @@ await check('RQ7 + RQ8 end to end: the revise draft sends as a NEW number naming
   // no Undo on it, as on any quote_send
   const del = await call('DELETE', `/api/event/${encodeURIComponent(res.body.id)}`, { role: 'sales' });
   assert.equal(del.status, 403);
+});
+
+/* ====================================================================== D151 QT9 — the rate comes back */
+
+await check('D151 QT9: a taxed quote reads back its rate, and its revise draft opens on the same chip and sends the same rate (5.9% and 0%)', async () => {
+  for (const rate of [5.9, 0]) {
+    const d = newDraft(lead); addMachine(d, X20, lead); d.freight = '95';
+    pickTaxRate(d, String(rate));
+    const F = await sendDraft(d);
+    assert.equal(F.event.result.tax_rate, rate);
+    assert.equal(F.rec.tax_rate, rate, 'GET /api/quote/<Qn> carries it');
+    assert.deepEqual(Object.keys(F.rec).sort(), ['cc', 'date', 'lead', 'lines', 'number', 'tax', 'tax_rate', 'to', 'valid_days'], 'still no totals on the read');
+    const { r, p } = roundTrip(F.rec);
+    assert.equal(r.draft.taxRate, rate, 'the chip it was sent on');
+    assert.equal(p.tax_rate, rate); assert.equal(p.tax, true);
+    const v = composerView(r.draft, LEAD, { state: 'ready', data: CAT });
+    assert.ok(new RegExp(`class="chipbtn on" aria-pressed="true" data-qc="tax-rate" data-rate="${rate}"`).test(v), String(rate));
+    const again = await send(p);
+    assert.equal(again.status, 201); assert.deepEqual([again.body.result.tax_rate, again.body.result.tax], [rate, F.event.result.tax], 'the revision taxes the same');
+  }
+});
+
+await check('D151 QT9: a pre-D151 record (taxable, no tax_rate) opens on Not calculated and sends no key; an exempt one opens exempt', async () => {
+  // as the Worker stored it before D151: no tax_rate key at all on the KV record
+  const d = newDraft(lead); addMachine(d, X20, lead);
+  const F = await sendDraft(d);                      // Not calculated (the fixture lead's site makes no offer)
+  const tok = F.token;
+  const stored = await env.FLEET_KV.get(`quote:${tok}`, 'json');
+  delete stored.tax_rate;
+  await env.FLEET_KV.put(`quote:${tok}`, JSON.stringify(stored));
+  const g = await readQuote(F.number);
+  assert.equal(g.body.tax_rate, null, 'the read says null');
+  const r = reviseDraft(g.body, LEAD, CAT).draft;
+  assert.equal(r.tax, true); assert.equal(r.taxRate, NOT_CALCULATED);
+  assert.equal(draftProblem(r), null, 'sendable as it stands');
+  assert.ok(!('tax_rate' in draftPayload(r)), 'Not calculated: no key — the quote it was');
+  for (const rec of [{ ...g.body, tax_rate: undefined }, (({ tax_rate, ...x }) => x)(g.body)]) assert.equal(reviseDraft(rec, LEAD, CAT).draft.taxRate, NOT_CALCULATED);
+  assert.equal(reviseDraft({ ...g.body, tax: false, tax_rate: null }, LEAD, CAT).draft.tax, false, 'exempt stays exempt');
+  assert.equal(reviseDraft({ ...g.body, tax_rate: 6 }, LEAD, CAT).draft.taxRate, null, 'a number not in the list selects nothing — Kevin picks');
 });
 
 /* ====================================================================== the button (RQ1) */

@@ -107,6 +107,7 @@ import {
   addRental, addAddon, setTerm, setSelfPickup, applyZone, addonResultsHtml,   // D100
   addPmLine,                                                                 // D135
   reviseTarget, reviseDraft,                                                 // D142
+  pickTaxRate,                                                               // D151
   canDecline, newDeclineDraft, declineProblem, declinePayload, declinePreviewHtml, declineSheetHtml,   // D137
 } from './composer.js';
 import { quoteState, quoteChipText, quoteStateLong, monDayOf, tokenOf, isTracked } from './quotes.js';
@@ -188,7 +189,7 @@ import {
 /* ============================================================ 1. config ==== */
 
 // The Worker origin (API_BASE) lives in docs/api.js.
-const BUILD = '2026-12-09-d149';   // shown on gate screens so a phone report pins the build
+const BUILD = '2026-12-16-d151';   // shown on gate screens so a phone report pins the build
 // The header badge shows the BUILD's short tag (`d67d`), so a phone screenshot
 // pins the build without the gate screen. Audit 2026-09-25: it was a hand-typed
 // 'v2.1' that nobody bumped since D46.
@@ -5602,6 +5603,7 @@ function onComposerClick(el) {
     const item = groupsFor(cat, line).flatMap((g) => g.items).find((i) => i.part === el.dataset.part);
     toggleOption(d, line.id, item);
   } else if (act === 'tax') d.tax = !d.tax;
+  else if (act === 'tax-rate') pickTaxRate(d, el.dataset.rate);             // D151 QT6
   else if (act === 'preview') { if (!draftProblem(d)) d.view = 'preview'; }
   else if (act === 'edit') d.view = 'edit';
   else if (act === 'send') { if (!draftProblem(d)) d.confirm = true; }

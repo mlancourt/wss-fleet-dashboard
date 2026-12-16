@@ -18,6 +18,7 @@ import {
   draftPayload, draftProblem, draftTotals, previewInput, subjectOf, parseDiscount, syncPrice,
   searchAddons, zoneForCity, addRental, setTerm, addAddon, setSelfPickup, deliveryHtml, addonResultsHtml, resultsHtml,
   pmAddons, pmChips, addPmLine, pmWording, composerView, BRAND_CHIPS, USED_CHIP,
+  pickTaxRate, NOT_CALCULATED, TAX_PICK_PROBLEM,
 } from '../docs/composer.js';
 import { RENTAL_NOTES, RENTAL_NOTES_HEAD, hasRental } from '../docs/quote-email.js';
 
@@ -520,6 +521,8 @@ await check('composer: the note template, the money parser, and what stops Send'
   assert.equal(line.unit, '', 'no list price → empty, Kevin types one');
   assert.equal(draftProblem(d), 'Put a price on No-List Machine.');
   line.unit = '1200';
+  assert.equal(draftProblem(d), TAX_PICK_PROBLEM, 'D151 QT6: taxable with no chip picked (a lead with no site gets no offer)');
+  pickTaxRate(d, NOT_CALCULATED);
   assert.equal(draftProblem(d), null);
   d.to = 'nope'; assert.ok(draftProblem(d).includes('email'));
   d.to = 'pat@example.com'; d.cc = 'a@example.com, bad'; assert.ok(draftProblem(d).includes('"bad"'));
@@ -664,7 +667,7 @@ async function pdfText(bytes) {
   const zlib = await import('node:zlib');
   const raw = Buffer.from(bytes).toString('latin1');
   let out = '';
-  for (const m of raw.matchAll(/stream\r?\n([\s\S]*?)\r?\nendstream/g)) {
+  for (const m of raw.matchAll(/stream\r?\n([\s\S]*?)\nendstream/g)) {
     let body;
     try { body = zlib.inflateSync(Buffer.from(m[1], 'latin1')).toString('latin1'); } catch { body = m[1]; }
     for (const h of body.matchAll(/<([0-9A-Fa-f]+)>\s*Tj/g)) out += Buffer.from(h[1], 'hex').toString('latin1') + '\n';
@@ -904,6 +907,7 @@ await check('D100 composer: rentals search with the machines (Rentals chip narro
   assert.ok(searchMachines(RCAT, 'rider', 'Acme').every((h) => !h.rental), 'a brand chip is machines only');
   assert.equal(zoneForCity(RCAT, 'Ocon'), 'Local', 'prefix of a listed city'); assert.equal(zoneForCity(RCAT, 'Milwaukee, WI'), 'Mid-Range'); assert.equal(zoneForCity(RCAT, 'Mars'), null); assert.equal(zoneForCity(RCAT, 'Oc'), null, 'two letters is a guess, not a match');
   const d = newDraft(RLEAD);
+  pickTaxRate(d, NOT_CALCULATED);   // D151: "Ocon" names no city on the tax lists and no state — no offer, so pick
   assert.ok(d.note.includes('renting something for metal gunk') && !d.note.includes('demo'), 'a RENTAL lead gets the rental note from the start');
   const r = RCAT.rentals[0];
   const line = addRental(d, r, RLEAD, RCAT);
@@ -929,6 +933,7 @@ await check('D100 composer: add-ons search the supplies list; self-pickup zeroes
   assert.deepEqual(searchAddons(RCAT, '').map((a) => a.stock), [], 'nothing typed, nothing listed');
   assert.ok(addonResultsHtml({ addonQuery: 'fast' }, RCAT).includes('data-qc="pick-addon"'));
   const d = newDraft(RLEAD);
+  pickTaxRate(d, NOT_CALCULATED);   // D151: no offer from "Ocon"
   const xr = addRental(d, RCAT.rentals[0], RLEAD, RCAT);
   setTerm(d, xr.id, 'day', RCAT);
   const gtr = addRental(d, RCAT.rentals[1], RLEAD, RCAT);
@@ -1434,6 +1439,232 @@ await check('T-04 filter: a pixel fetch inside 10 s of delivery or from a bare M
   await deliver(2000);
   await custGet('GET', `/q/${t}.pdf`, 'Mozilla/5.0');
   assert.equal((await env.FLEET_KV.get(key, 'json')).viewed_count, 1, 'the PDF route is untouched');
+});
+
+/* ======================================================= D151 — estimated sales tax on a quote (Quote-Tax-Site-Spec) */
+
+const {
+  TAX_RATES, isTaxRate, taxGuess, taxChoiceLabel, taxRowLabel, TAX_ESTIMATE_LINE, TAX_OUT_OF_STATE_LINE, TAX_NOTE_LINE, TAX_EXEMPT_LINE,
+} = await import('../docs/quote-email.js');
+const { totalsHtml, taxChipsHtml } = await import('../docs/composer.js');
+const sha = async (s) => (await import('node:crypto')).createHash('sha256').update(s).digest('hex');
+
+await check('D151 QT7: taxGuess — whole words, any case, longest name first; bare Milwaukee and a city with no state offer nothing; never Not calculated', () => {
+  const g = (s) => { const r = taxGuess(s); return r ? r.rate : null; };
+  assert.deepEqual(taxGuess('Pewaukee'), { rate: 5, from: 'Pewaukee' }, 'a 5.0 name');
+  assert.equal(g('N12 W345 Main St, Pewaukee, WI 53072'), 5, 'inside a full address');
+  assert.equal(g('OSHKOSH WI'), 5); assert.equal(g('fox crossing'), 5); assert.equal(g('New Berlin, Wisconsin'), 5);
+  assert.deepEqual(taxGuess('Wauwatosa, WI'), { rate: 5.9, from: 'Wauwatosa' }, 'a 5.9 name');
+  assert.deepEqual(taxGuess('2100 E Layton Ave, st. francis wi'), { rate: 5.9, from: 'St. Francis' }, 'St. Francis, the dot a word break');
+  assert.equal(g('SAINT FRANCIS'), 5.9); assert.equal(g('south milwaukee'), 5.9);
+  assert.deepEqual(taxGuess('West Milwaukee, WI'), { rate: 5.9, from: 'West Milwaukee' }, 'West Milwaukee is a 5.9 name, not bare Milwaukee');
+  assert.equal(taxGuess('milwaukee, wi. 53218'), null, 'bare Milwaukee: city or suburb — nothing, even with WI after it');
+  assert.equal(taxGuess('MILWAUKEE'), null);
+  assert.deepEqual(taxGuess('Appleton, WI'), { rate: 5.5, from: 'WI' }, 'the WI rule');
+  assert.deepEqual(taxGuess('appleton, wisconsin 54911'), { rate: 5.5, from: 'Wisconsin' });
+  assert.equal(taxGuess('Appleton'), null, 'a city with no state');
+  assert.equal(g('Berlin, WI'), 5.5, '"Berlin" is not "New Berlin"');
+  assert.equal(g('Franklinville WI'), 5.5, '"Franklinville" is not "Franklin" (whole words)');
+  assert.equal(g('Eagle, WI'), 5.5, 'Eagle is left off the list on purpose (QT8) — the WI rule');
+  assert.equal(taxGuess('Toledo OH 43604'), null, 'out of state: no offer (Kevin taps 0%)');
+  for (const empty of ['', '   ', null, undefined]) assert.equal(taxGuess(empty), null, String(empty));
+  for (const x of TAX_RATES) for (const c of x.cities || []) assert.equal(g(c), x.rate, c);
+});
+
+await check('D151 QT1/QT3: five rates + Not calculated in one constant; tax = round half up (subtotal × rate) on the WHOLE subtotal, integer cents', () => {
+  assert.deepEqual(TAX_RATES.map((x) => x.rate), [5.5, 5, 5.9, 7.9, 0, null]);
+  assert.deepEqual(TAX_RATES.map(taxChoiceLabel), ['5.5% · most of Wisconsin', '5% · Waukesha or Winnebago County', '5.9% · Milwaukee County outside the city',
+    '7.9% · City of Milwaukee', '0% · delivered out of state', 'Not calculated · added at invoicing']);
+  for (const r of [5.5, 5, 5.9, 7.9, 0]) assert.ok(isTaxRate(r));
+  for (const r of [null, undefined, 0.055, 6, '5.9', -1, true, 5.95, NaN]) assert.ok(!isTaxRate(r), String(r));
+  const one = (unit, rate) => quoteTotals([{ kind: 'text', qty: 1, unit }], true, rate);
+  assert.deepEqual(one(12345.67, 5.9), { subtotal: 12345.67, tax: 728.39, total: 13074.06, tax_rate: 5.9 }, 'the spec’s example');
+  assert.deepEqual([5.5, 5, 5.9, 7.9, 0].map((r) => one(1000, r).tax), [55, 50, 59, 79, 0]);
+  assert.deepEqual(one(1000, 0), { subtotal: 1000, tax: 0, total: 1000, tax_rate: 0 }, '0% is a rate (out of state), not Not calculated');
+  assert.equal(one(5455, 5.5).tax, 300.03, '300.025 → half up');
+  assert.equal(one(0.1, 5).tax, 0.01, '0.005 → half up');
+  assert.equal(one(0.09, 5.5).tax, 0, '0.00495 → down');
+  assert.equal(one(10.17, 5.9).tax, 0.6);
+  // the whole base: machine + options × qty, rental, add-on, text (delivery / pick-up) and freight
+  const base = [{ kind: 'machine', qty: 2, unit: 4890, options: [{ unit: 54 }] }, { kind: 'rental', qty: 3, unit: 490 }, { kind: 'addon', qty: 2, unit: 58 },
+    { kind: 'text', qty: 1, unit: 95 }, { kind: 'freight', qty: 1, unit: 150.33 }];
+  const t = quoteTotals(base, true, 7.9);
+  assert.equal(t.subtotal, 9888 + 1470 + 116 + 95 + 150.33);
+  assert.equal(t.tax, Math.floor((1171933 * 79 + 500) / 1000) / 100); assert.equal(t.total, Math.round((t.subtotal + t.tax) * 100) / 100);
+  // exempt, Not calculated, or a number that is not one of the five → D94's totals exactly
+  const d94 = { subtotal: 5737, tax: 0, total: 5737, tax_rate: null };
+  for (const [on, r] of [[false, 5.9], [true, null], [true, undefined], [true, 0.055], [true, '5.9'], [false, null]]) assert.deepEqual(quoteTotals(LINES, on, r), d94, `${on} ${r}`);
+});
+
+const TAXQ = { number: 'Q2001', date: '2026-12-01', expires: '2026-12-31', valid_days: 30, customer: 'Acme Foods', contact: 'Pat Example', to: 'pat@example.com',
+  lines: [
+    { kind: 'machine', key: 'acme-x20', description: 'Acme X20 Walk-Behind Scrubber (20" Disk)', model: 'X20-PA', qty: 1, unit: 4890, list: 5433, discount: 543, listing: true,
+      options: [{ part: 'X-035', description: '130ah WET (2x)', unit: 54 }] },
+    { kind: 'rental', key: 'acme-r40', description: 'Acme R40 Rider Scrubber', model: 'R40', qty: 2, unit: 490, term: 'week', list: 490, listing: true,
+      matrix: { day: 160, weekend: 240, week: 490, month: 1250 } },
+    { kind: 'text', description: 'Delivery (Local zone)', qty: 1, unit: 95 },
+    { kind: 'freight', description: 'Freight', qty: 1, unit: 150.33 },
+  ],
+  note: 'Hi Pat,\n\nHere it is.', sender: { name: 'Kevin Example', mailbox: 'kevin@example.com', phone: '(555) 010-0001', title: 'Territory Manager' },
+  pdf_url: 'https://w.example/q/abc.pdf', pixel_url: 'https://w.example/q/abc/o.gif', banner_url: 'https://p.example/assets/wss-banner-1200.png',
+  business: { name: 'Wisconsin Scrub & Sweep', phone: '(555) 010-0000', email: 'info@example.com', street: '1 Fake St', city_line: 'Ixonia, WI 53036' }, listings: null };
+// sha256 of the email html, the text part and the PDF's drawn text — computed from the pre-D151 build (HEAD d2d373a), before any D151 edit.
+const D151_PINS = {
+  exempt: { html: 'c5ceedf27e6ab02c3708b21c9d104c03a467657b4d8bf5b4974564c450eca362', text: '184e23080a4afb5638ee7a825b6db04e6ae36cc8c58d64b1975c38e3e477c74e', pdf: 'c0543f83121a107171925ab7b1797889ff2a0e636db2a49fd602d2fcdcc823e3' },
+  notcalc: { html: 'b039261c2d050c4f7da7b8ce96efc4607bfac4b98e204a74439e4c76494c0dad', text: '815ed6158804a2e0d6e73efb9e61847ecc3f25e7b4c359a56dafd51fa2289296', pdf: '415ac782423cde6049d7da884a21a493759fb153a617850c3d230169a300750f' },
+};
+
+await check('D151 QT5: an exempt quote and a Not calculated quote are byte for byte today’s — email html, text and PDF text (pinned pre-change)', async () => {
+  const { renderQuotePdf } = await import('../worker/quote-pdf.js');
+  const cases = {
+    exempt: [{ ...TAXQ, tax: false, tax_rate: null }, { ...TAXQ, tax: false, tax_rate: 5.9 }, { ...TAXQ, tax: false }],   // exempt never reads a rate
+    notcalc: [{ ...TAXQ, tax: true, tax_rate: null }, { ...TAXQ, tax: true }, { ...TAXQ, tax: true, tax_rate: 0.055 }],    // no rate, or not one of the five
+  };
+  for (const [k, qs] of Object.entries(cases)) {
+    for (const q of qs) {
+      const m = renderQuoteEmail(q);
+      assert.equal(await sha(m.html), D151_PINS[k].html, `${k} html (tax_rate ${q.tax_rate})`);
+      assert.equal(await sha(m.text), D151_PINS[k].text, `${k} text (tax_rate ${q.tax_rate})`);
+      assert.equal(await sha(await pdfText(await renderQuotePdf(q))), D151_PINS[k].pdf, `${k} PDF text (tax_rate ${q.tax_rate})`);
+    }
+  }
+});
+
+await check('D151 QT4: the email — rate above 0: Subtotal · Estimated WI sales tax (r%) · Estimated total + the estimate sentence; 0%: Subtotal · Total + the out-of-state sentence; no county', () => {
+  const at = (s, w) => { const i = s.indexOf(w); assert.ok(i >= 0, `"${w}" missing`); return i; };
+  const m = renderQuoteEmail({ ...TAXQ, tax: true, tax_rate: 5.9 });
+  const sub = quoteTotals(TAXQ.lines, true, 5.9);
+  assert.deepEqual([sub.subtotal, sub.tax, sub.total], [6169.33, 363.99, 6533.32], '6169.33 × 5.9% = 363.990… → 363.99');
+  const order = ['>Subtotal<', '>$6,169.33<', '>Estimated WI sales tax (5.9%)<', '>$363.99<', '>Estimated total<', '>$6,533.32<', `>${TAX_ESTIMATE_LINE}<`].map((w) => at(m.html, w));
+  assert.deepEqual(order, [...order].sort((a, b) => a - b), 'rows, then the sentence under them');
+  assert.ok(!m.html.includes(TAX_NOTE_LINE) && !m.html.includes('>Total<') && !/County/.test(m.html), 'no D94 sentence, no bare Total row, no county');
+  assert.ok(m.text.includes(`Subtotal:    $6,169.33\nEstimated WI sales tax (5.9%): $363.99\nEstimated total: $6,533.32\n${TAX_ESTIMATE_LINE}\n`), m.text);
+  assert.ok(m.html.includes('do not include sales tax unless shown'), '§6 terms sentence unchanged');
+  assert.equal(taxRowLabel(5), 'Estimated WI sales tax (5%)', 'the rate as QT1 writes it');
+  assert.ok(renderQuoteEmail({ ...TAXQ, tax: true, tax_rate: 5 }).html.includes('>Estimated WI sales tax (5%)<'));
+  assert.ok(renderQuoteEmail({ ...TAXQ, tax: true, tax_rate: 7.9 }).html.includes('>Estimated WI sales tax (7.9%)<'));
+  const z = renderQuoteEmail({ ...TAXQ, tax: true, tax_rate: 0 });
+  const zo = ['>Subtotal<', '>Total<', '>$6,169.33<', `>${TAX_OUT_OF_STATE_LINE}<`].map((w) => at(z.html, w));
+  assert.ok(zo[1] < zo[3] && !z.html.includes('Estimated') && !z.html.includes(TAX_NOTE_LINE), '0%: Subtotal · Total, then the sentence');
+  assert.ok(z.text.includes(`Subtotal:    $6,169.33\nTotal:       $6,169.33\n${TAX_OUT_OF_STATE_LINE}\n`), z.text);
+  assert.equal(renderQuoteEmail({ ...TAXQ, tax: true, tax_rate: 5.9 }).totals.total, 6533.32, 'the render’s totals are the shared function’s');
+});
+
+await check('D151 QT4: the PDF — ESTIMATED WI SALES TAX (r%) + ESTIMATED TOTAL + the sentence (wrapped); 0%: TOTAL + the out-of-state sentence', async () => {
+  const { renderQuotePdf } = await import('../worker/quote-pdf.js');
+  const t = await pdfText(await renderQuotePdf({ ...TAXQ, tax: true, tax_rate: 5.9 }));
+  assert.ok(/SUBTOTAL\n6,169\.33\nESTIMATED WI SALES TAX \(5\.9%\)\n363\.99\nESTIMATED TOTAL\n\$6,533\.32\n/.test(t), t.slice(-900));
+  assert.ok(t.replace(/\n/g, ' ').includes(TAX_ESTIMATE_LINE), 'the sentence, across its wrapped lines');
+  assert.ok(!t.includes('Plus applicable') && !t.includes('exempt certificate'));
+  const z = await pdfText(await renderQuotePdf({ ...TAXQ, tax: true, tax_rate: 0 }));
+  assert.ok(/SUBTOTAL\n6,169\.33\nTOTAL\n\$6,169\.33\nNo Wisconsin sales tax . delivered out of state\.\n/.test(z), z.slice(-600));   // the em dash is WinAnsi 0x97 — one byte in the drawn text
+  assert.ok(!z.includes('ESTIMATED'));
+});
+
+await check('D151 QT2/QT3 on the Worker: each of the five rates sends, totals Worker-side, and rides result, the record, the payload, the email and the PDF', async () => {
+  await env.FLEET_KV.put('snapshot', JSON.stringify(SNAP()));
+  assert.equal((await call('POST', '/api/admin/catalog', { admin: true, body: CATALOG })).status, 200);
+  resendMode = 'ok';
+  const want = { 5.5: 315.54, 5: 286.85, 5.9: 338.48, 7.9: 453.22, 0: 0 };   // 5737 × rate; 5.5% = 315.535 → half up
+  for (const rate of [5.5, 5, 5.9, 7.9, 0]) {
+    const r = await send('sales', PAYLOAD({ tax_rate: rate }));
+    assert.equal(r.status, 201, `${rate}: ${JSON.stringify(r.body)}`);
+    const res = r.body.result;
+    assert.deepEqual([res.subtotal, res.tax, res.total, res.tax_rate], [5737, want[rate], Math.round((5737 + want[rate]) * 100) / 100, rate], String(rate));
+    assert.equal(r.body.payload.tax_rate, rate, 'the payload keeps the rate');
+    const rec = await env.FLEET_KV.get(`quote:${res.token}`, 'json');
+    assert.deepEqual([rec.tax_rate, rec.tax_amount, rec.total, rec.subtotal], [rate, want[rate], res.total, 5737], 'the stored record');
+    const mail = sent.at(-1).body;
+    const pdf = await pdfText(new Uint8Array(await env.FLEET_KV.get(`quotepdf:${res.token}`, 'arrayBuffer')));
+    if (rate > 0) {
+      assert.ok(mail.html.includes(`>Estimated WI sales tax (${rate}%)<`) && mail.html.includes(`>${fmtUsd(res.total)}<`) && mail.text.includes(TAX_ESTIMATE_LINE), `${rate}: the email`);
+      assert.ok(pdf.includes(`ESTIMATED WI SALES TAX (${rate}%)\n${fmtUsd(res.tax).slice(1)}\nESTIMATED TOTAL\n${fmtUsd(res.total)}\n`), `${rate}: the PDF`);
+    } else {
+      assert.ok(mail.html.includes(`>${TAX_OUT_OF_STATE_LINE}<`) && pdf.includes('No Wisconsin sales tax'), '0%: email + PDF');
+    }
+  }
+});
+
+await check('D151 QT2: taxable with no rate or a null one is today’s quote (tax_rate null, no key stored); a rate not in the list is a 400 before anything is minted; exempt never reads it', async () => {
+  for (const extra of [{}, { tax_rate: null }]) {
+    const r = await send('sales', PAYLOAD(extra));
+    assert.equal(r.status, 201);
+    assert.deepEqual([r.body.result.tax, r.body.result.total, r.body.result.tax_rate], [0, 5737, null]);
+    assert.ok(!('tax_rate' in r.body.payload), 'the payload is byte for byte an old page’s');
+    assert.ok(sent.at(-1).body.html.includes(TAX_NOTE_LINE) && !sent.at(-1).body.html.includes('Estimated'));
+  }
+  const seq = await env.FLEET_KV.get('quote:seq'); const n = sent.length;
+  for (const bad of [0.055, 6, '5.9', -1, true, 5.95, 'none', {}]) {
+    const r = await send('sales', PAYLOAD({ tax_rate: bad }));
+    assert.equal(r.status, 400, String(bad)); assert.equal(r.body.error, 'Pick a sales tax rate');
+  }
+  assert.equal(sent.length, n, 'nothing sent'); assert.equal(await env.FLEET_KV.get('quote:seq'), seq, 'no number used');
+  for (const rate of [5.9, 'garbage']) {
+    const r = await send('sales', PAYLOAD({ tax: false, tax_rate: rate }));
+    assert.equal(r.status, 201, String(rate));
+    assert.deepEqual([r.body.result.tax, r.body.result.total, r.body.result.tax_rate], [0, 5737, null], 'exempt: no tax, null rate');
+    assert.ok(!('tax_rate' in r.body.payload));
+    assert.equal((await env.FLEET_KV.get(`quote:${r.body.result.token}`, 'json')).tax_rate, null, 'the record stores null');
+    assert.ok(sent.at(-1).body.html.includes(TAX_EXEMPT_LINE));
+  }
+});
+
+await check('D151 QT6/QT7: the composer — six chips under Taxable, the offer preselected with where it came from, Send blocked with none picked, the summary, the payload', () => {
+  const site = (s) => ({ lead: 'L1034', customer: 'Acme Foods', contact: 'Pat Example', email: 'pat@example.com', site: s });
+  const lead = site('W204 N1100 Main St, Pewaukee, WI 53072');
+  const d = newDraft(lead);
+  assert.equal(d.taxRate, 5); assert.deepEqual(d.taxOffer, { rate: 5, from: 'Pewaukee' });
+  const line = addMachine(d, CATALOG.machines[0], lead); void line;
+  const view = composerView(d, lead, { state: 'ready', data: CATALOG });
+  const labels = [...view.matchAll(/data-qc="tax-rate" data-rate="([^"]+)">([^<]+)</g)].map((m) => [m[1], m[2]]);
+  assert.deepEqual(labels, [['5.5', '5.5% · most of Wisconsin'], ['5', '5% · Waukesha or Winnebago County'], ['5.9', '5.9% · Milwaukee County outside the city'],
+    ['7.9', '7.9% · City of Milwaukee'], ['0', '0% · delivered out of state'], ['none', 'Not calculated · added at invoicing']], 'QT1’s order, Not calculated last');
+  assert.ok(/class="chipbtn on" aria-pressed="true" data-qc="tax-rate" data-rate="5"/.test(view) && (view.match(/aria-pressed="true" data-qc="tax-rate"/g) || []).length === 1, 'the offer is the one selected');
+  assert.ok(view.includes('Offered from the site address: Pewaukee') && view.includes('<span>Taxable</span>') && !view.includes('the invoice adds'));
+  assert.ok(view.includes(`The quote will read &quot;${TAX_ESTIMATE_LINE}&quot;.`) || view.includes(`The quote will read "${TAX_ESTIMATE_LINE}".`));
+  assert.equal(draftPayload(d).tax_rate, 5);
+  assert.ok(totalsHtml(d, CATALOG).includes('Est. WI sales tax (5%) $271.65') && totalsHtml(d, CATALOG).includes('$5,704.65'), '5433 × 5% → 271.65');
+  assert.equal(previewInput(d, lead, CATALOG, {}).tax_rate, 5, 'the preview renders the rate the send will');
+  assert.ok(renderQuoteEmail(previewInput(d, lead, CATALOG, {})).html.includes('>Estimated WI sales tax (5%)<'));
+  // Kevin taps another chip; then Not calculated
+  assert.equal(pickTaxRate(d, '5.9'), 5.9); assert.equal(draftPayload(d).tax_rate, 5.9);
+  assert.ok(totalsHtml(d, CATALOG).includes('Est. WI sales tax (5.9%) $320.55'));
+  assert.equal(pickTaxRate(d, 'bogus'), 5.9, 'a stray value picks nothing'); assert.equal(pickTaxRate(d, ''), 5.9);
+  pickTaxRate(d, NOT_CALCULATED);
+  assert.ok(!('tax_rate' in draftPayload(d)), 'Not calculated sends no key — the quote it sends today');
+  assert.ok(totalsHtml(d, CATALOG).includes('+ WI sales tax at invoicing') && totalsHtml(d, CATALOG).includes('Total (before tax)'));
+  assert.equal(pickTaxRate(d, '0'), 0); assert.ok(totalsHtml(d, CATALOG).includes('No WI sales tax'));
+  // exempt: no chips, the certificate label, no key — whatever chip was lit
+  pickTaxRate(d, '7.9'); d.tax = false;
+  const ex = composerView(d, lead, { state: 'ready', data: CATALOG });
+  assert.ok(!ex.includes('data-qc="tax-rate"') && ex.includes('<span>Tax exempt — certificate on file</span>') && !ex.includes('Offered from'));
+  assert.ok(!('tax_rate' in draftPayload(d))); assert.equal(draftProblem(d), null);
+  // no offer: a lead with no site, a bare Milwaukee, a city with no state → nothing preselected, Send blocked
+  for (const s of [undefined, 'milwaukee, wi. 53218', 'Appleton']) {
+    const n2 = newDraft(site(s));
+    assert.equal(n2.taxRate, null, String(s)); assert.equal(n2.taxOffer, null);
+    addMachine(n2, CATALOG.machines[0], site(s));
+    assert.equal(draftProblem(n2), 'Pick a sales tax rate', String(s));
+    const v = composerView(n2, site(s), { state: 'ready', data: CATALOG });
+    assert.ok(/data-qc="send" disabled/.test(v) && /data-qc="preview" disabled/.test(v) && v.includes('Pick a sales tax rate') && !v.includes('Offered from') && !v.includes('aria-pressed="true"'));
+    assert.equal(taxChipsHtml(n2).match(/data-qc="tax-rate"/g).length, 6);
+  }
+});
+
+await check('D151 acceptance 1: a taxed composer draft through the real Worker — the Worker’s totals equal the preview’s, and the email carries the preview’s rows', async () => {
+  const lead = { lead: 'L1034', customer: 'Acme Foods', contact: 'Pat Example', email: 'pat@example.com', site: 'Wauwatosa, WI' };
+  const d = newDraft(lead);
+  const line = addMachine(d, CATALOG.machines[0], lead);
+  line.unit = '5,199.99'; d.freight = '185.50';
+  assert.equal(d.taxRate, 5.9);
+  const preview = draftTotals(d);
+  const r = await send('sales', draftPayload(d));
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  assert.deepEqual([r.body.result.subtotal, r.body.result.tax, r.body.result.total, r.body.result.tax_rate], [preview.subtotal, preview.tax, preview.total, 5.9]);
+  const pv = renderQuoteEmail(previewInput(d, lead, CATALOG, { today: '2026-12-16', expires: '2027-01-15' })).html;
+  for (const w of ['>Estimated WI sales tax (5.9%)<', `>${fmtUsd(preview.tax)}<`, '>Estimated total<', `>${fmtUsd(preview.total)}<`, TAX_ESTIMATE_LINE]) {
+    assert.ok(pv.includes(w) && sent.at(-1).body.html.includes(w), w);
+  }
 });
 
 globalThis.fetch = realFetch;

@@ -26,9 +26,49 @@ export const RENTAL_NOTES = [
   'Self-pickup at our Ixonia shop waives delivery and pick-up fees (requires a dock-height truck, lift-gate, or approved trailer).',
 ];
 export const RENTAL_NOTES_HEAD = 'Rental terms';
-// D94 (2026-10-14): no tax rate on a quote. WI is 5% + the ship-to COUNTY (Waukesha 5.0 · Jefferson 5.5 ·
-// Milwaukee Co. 5.9 · City of Milwaukee 7.9) and the invoice computes it automatically, so a quoted rate was
-// a guess that the invoice then contradicted. The quote states the pre-tax total and says tax is added.
+/* D151 (2026-12-16, Quote-Tax-Site-Spec QT1/QT8) — estimated sales tax on a quote. Wisconsin has four rates
+ * (state 5% + county 0.5%, except Waukesha and Winnebago at none and Milwaukee County at 0.9%; the City of
+ * Milwaukee adds 2%) — Wisconsin DOR county chart, read 2026-12-16. THE ONLY PLACE A RATE LIVES: a rate change is
+ * an edit here. In QT1's order; the sixth choice is not a rate (rate null) — Not calculated, D94's quote. `cities`
+ * feed taxGuess (QT7). Left out on purpose, because the name is also another Wisconsin place: Eagle, Lisbon,
+ * Vernon, Summit, Algoma, Clayton — those fall to the WI rule and Kevin taps. */
+export const TAX_RATES = [
+  { rate: 5.5, label: 'most of Wisconsin' },
+  { rate: 5, label: 'Waukesha or Winnebago County', cities: ['Waukesha', 'Brookfield', 'New Berlin', 'Muskego', 'Oconomowoc', 'Pewaukee',
+    'Delafield', 'Menomonee Falls', 'Sussex', 'Hartland', 'Mukwonago', 'Elm Grove', 'Butler', 'Lannon', 'Big Bend', 'Dousman', 'Nashotah',
+    'North Prairie', 'Merton', 'Wales', 'Okauchee', 'Oshkosh', 'Neenah', 'Menasha', 'Omro', 'Winneconne', 'Fox Crossing'] },
+  { rate: 5.9, label: 'Milwaukee County outside the city', cities: ['West Allis', 'Wauwatosa', 'Greenfield', 'Oak Creek', 'Franklin', 'Cudahy',
+    'South Milwaukee', 'St. Francis', 'Saint Francis', 'Glendale', 'Greendale', 'Hales Corners', 'Brown Deer', 'Shorewood', 'Whitefish Bay',
+    'Fox Point', 'Bayside', 'River Hills', 'West Milwaukee'] },
+  { rate: 7.9, label: 'City of Milwaukee' },
+  { rate: 0, label: 'delivered out of state' },
+  { rate: null, label: 'Not calculated · added at invoicing' },
+];
+/** True for one of QT1's five rates — the only numbers `tax_rate` may be (QT2). */
+export const isTaxRate = (r) => typeof r === 'number' && TAX_RATES.some((x) => x.rate === r);
+/** A chip's words (QT6): "5.9% · Milwaukee County outside the city", or the sixth choice's label as it stands. */
+export const taxChoiceLabel = (x) => (x.rate == null ? x.label : `${x.rate}% · ${x.label}`);
+
+// QT7: whole words, case-insensitive — anything that is not a letter or a digit splits words ("St. Francis" = "st francis").
+const words = (s) => ` ${String(s == null ? '' : s).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()} `;
+const GUESS_NAMES = TAX_RATES.flatMap((x) => (x.cities || []).map((name) => ({ name, rate: x.rate, w: words(name) })))
+  .sort((a, b) => b.w.length - a.w.length);   // longest first; a stable sort keeps the 5.0 list ahead of the 5.9 on a tie
+/**
+ * QT7 — the offer, from the lead's `site`: a name in the 5.0 list → 5; in the 5.9 list → 5.9; else the bare word
+ * "Milwaukee" (city or suburb — nobody can tell from a mailing address) → nothing; else the word WI or Wisconsin → 5.5;
+ * else nothing. → {rate, from} (`from` = the name that matched, as the constant spells it, for the composer's
+ * "Offered from the site address: <from>" line) or null. Never Not calculated — Kevin picks that.
+ */
+export function taxGuess(site) {
+  const s = words(site);
+  if (!s.trim()) return null;
+  const hit = GUESS_NAMES.find((x) => s.includes(x.w));
+  if (hit) return { rate: hit.rate, from: hit.name };
+  if (s.includes(' milwaukee ')) return null;
+  const wi = / (wi|wisconsin) /.exec(s);
+  return wi ? { rate: 5.5, from: wi[1] === 'wi' ? 'WI' : 'Wisconsin' } : null;
+}
+
 export const DEFAULT_VALID_DAYS = 30;      // Q3
 export const NUMBER_PLACEHOLDER = 'Q----'; // the number is minted at send
 
@@ -61,20 +101,24 @@ export function longDate(ymd) {
 /**
  * Totals, server-side truth (spec v1.1 §3 step 1): a machine line's per-unit
  * price is `unit` + Σ option units — options are per machine, so they multiply
- * by qty too; subtotal = Σ qty·line_unit. D94: no tax is computed — `tax` is
- * always 0, `total` = subtotal, `tax_rate` null; `taxOn` only picks the wording
- * (taxable → "plus applicable WI sales tax", exempt → the certificate line).
- * The keys stay so the engine's Q file and the stored result keep their shape.
+ * by qty too; subtotal = Σ qty·line_unit.
+ * D151 QT3: taxable (`taxOn`) with `rate` one of QT1's five → tax = the rate on the WHOLE subtotal (every line,
+ * freight / delivery / pick-up included), rounded half up to the cent in integer math (the rate in tenths of a
+ * percent: 5.9% of 1234567¢ = floor((1234567·59 + 500) / 1000) = 72839¢); total = subtotal + tax; tax_rate = rate.
+ * Exempt, or taxable with no rate (Not calculated — D94's quote, and every pre-D151 send), or any other number →
+ * tax 0, total = subtotal, tax_rate null: exactly the D94 totals.
  */
 export const lineUnitCents = (l) => toCents(l && l.unit) + ((l && l.options) || []).reduce((n, o) => n + toCents(o && o.unit), 0);
 
-export function quoteTotals(lines, taxOn) {   // eslint-disable-line no-unused-vars — taxOn is wording, not math (D94)
+export function quoteTotals(lines, taxOn, rate = null) {
   let sub = 0;
   for (const l of lines || []) {
     const qty = Number.isInteger(l && l.qty) ? l.qty : 1;
     sub += qty * lineUnitCents(l);
   }
-  return { subtotal: sub / 100, tax: 0, total: sub / 100, tax_rate: null };
+  if (!taxOn || !isTaxRate(rate)) return { subtotal: sub / 100, tax: 0, total: sub / 100, tax_rate: null };
+  const tax = Math.floor((sub * Math.round(rate * 10) + 500) / 1000);   // sub ≥ 0 (no line may be negative)
+  return { subtotal: sub / 100, tax: tax / 100, total: (sub + tax) / 100, tax_rate: rate };
 }
 
 /** "$5,433" when whole dollars, "$5,433.50" otherwise — the Machinio wording inside a line. */
@@ -183,8 +227,14 @@ export const FOOTER_LINE = 'A Local, Veteran-Owned Company';
 /** Where the email banner lives (spec v1.1 §3 step 4): the Tracker's Pages origin. */
 export const BANNER_PATH = 'assets/wss-banner-1200.png';
 
-export const TAX_NOTE_LINE = 'Plus applicable WI sales tax — added at invoicing';   // D94: taxable quotes
+export const TAX_NOTE_LINE = 'Plus applicable WI sales tax — added at invoicing';   // D94: taxable quotes · D151: Not calculated
 export const TAX_EXEMPT_LINE = 'Tax not included — exempt certificate on file';
+// D151 QT4: a quote that carries one of the five rates. The rate prints as QT1 writes it (5%, 5.5%); no county is named.
+export const TAX_ESTIMATE_LINE = 'Sales tax is estimated for the delivery address. Your invoice will show the final amount.';
+export const TAX_OUT_OF_STATE_LINE = 'No Wisconsin sales tax — delivered out of state.';
+export const taxRowLabel = (rate) => `Estimated WI sales tax (${rate}%)`;
+/** The sentence a quote carries for its tax: exempt / Not calculated (D94's two) or, with a rate, QT4's. */
+export const taxSentence = (taxOn, rate) => (!taxOn ? TAX_EXEMPT_LINE : !isTaxRate(rate) ? TAX_NOTE_LINE : rate > 0 ? TAX_ESTIMATE_LINE : TAX_OUT_OF_STATE_LINE);
 
 /** The signature block (spec v1.1 §6b): name · title (if any) · Wisconsin Scrub & Sweep · phone · email. */
 export function signatureLines(sender, business = null) {
@@ -309,6 +359,16 @@ function signatureRowHtml(sender, business) {
   </td></tr>`;
 }
 
+/** D151 QT4: the totals rows under Subtotal on a quote with a rate — the tax row + Estimated total (rate above 0) or
+ *  Total (0%), then the one sentence under them, across the table. */
+function totalsRatedHtml(t, totRow) {
+  const rows = t.tax_rate > 0
+    ? `${totRow(taxRowLabel(t.tax_rate), fmtUsd(t.tax))}${totRow('Estimated total', fmtUsd(t.total), true)}`
+    : totRow('Total', fmtUsd(t.total), true);
+  return `${rows}
+      <tr><td colspan="4" style="padding:6px;text-align:right;font-size:12px;color:#666">${esc(t.tax_rate > 0 ? TAX_ESTIMATE_LINE : TAX_OUT_OF_STATE_LINE)}</td></tr>`;
+}
+
 /**
  * q = { number, date, expires, valid_days, customer, contact, to, subject,
  *       sender: {name, mailbox, phone}, lines, tax, tax_rate, note,
@@ -318,7 +378,8 @@ function signatureRowHtml(sender, business) {
  * preview passes none, so a preview can never fire an "Opened").
  */
 export function renderQuoteEmail(q) {
-  const t = quoteTotals(q.lines, !!q.tax);
+  const t = quoteTotals(q.lines, !!q.tax, q.tax_rate);
+  const rated = t.tax_rate != null;   // D151: one of the five rates — else exempt / Not calculated, D94's rows exactly
   const blocks = lineBlocks(q.lines);
   const number = q.number || NUMBER_PLACEHOLDER;
   const sender = q.sender || {};
@@ -377,9 +438,9 @@ export function renderQuoteEmail(q) {
         <th align="right" style="padding:6px;font-size:12px;color:#666;border-bottom:2px solid ${red}">Rate</th>
         <th align="right" style="padding:6px;font-size:12px;color:#666;border-bottom:2px solid ${red}">Amount</th>
       </tr>${lineHtml}
-      ${totRow('Subtotal', fmtUsd(t.subtotal))}
+      ${totRow('Subtotal', fmtUsd(t.subtotal))}${rated ? totalsRatedHtml(t, totRow) : `
       ${totRow(q.tax ? TAX_NOTE_LINE : TAX_EXEMPT_LINE, '—')}
-      ${totRow('Total', fmtUsd(t.total), true)}
+      ${totRow('Total', fmtUsd(t.total), true)}`}
     </table>
   </td></tr>${notesHtml}${cardsHtml}
   <tr><td align="center" style="padding:22px 18px">
@@ -401,8 +462,11 @@ ${signatureRowHtml(sender, q.business)}
     ...textLines,
     '',
     `${pad('Subtotal:', 12)} ${fmtUsd(t.subtotal)}`,
-    q.tax ? TAX_NOTE_LINE : TAX_EXEMPT_LINE,
-    `${pad('Total:', 12)} ${fmtUsd(t.total)}`,
+    ...(rated && t.tax_rate > 0   // D151 QT4
+      ? [`${taxRowLabel(t.tax_rate)}: ${fmtUsd(t.tax)}`, `Estimated total: ${fmtUsd(t.total)}`, TAX_ESTIMATE_LINE]
+      : rated
+        ? [`${pad('Total:', 12)} ${fmtUsd(t.total)}`, TAX_OUT_OF_STATE_LINE]
+        : [q.tax ? TAX_NOTE_LINE : TAX_EXEMPT_LINE, `${pad('Total:', 12)} ${fmtUsd(t.total)}`]),
     '',
     ...(hasRental(q.lines) ? [RENTAL_NOTES_HEAD, ...RENTAL_NOTES.map((n) => `  - ${n}`), ''] : []),
     ...cards.flatMap((c) => [c.title, ...(c.model ? [`#${c.model}`] : []), ...c.specs.slice(0, LISTING_SPECS_IN_EMAIL).map((x) => `  ${x.k}: ${x.v}`), ...(c.url ? [c.url] : []), '']),

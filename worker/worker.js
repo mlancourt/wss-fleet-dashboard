@@ -46,7 +46,7 @@
  * stored exactly as before. A sent one has no Undo.
  */
 
-import { renderQuoteEmail, quoteTotals, defaultSubject, QUOTE_LINE_KINDS, NUMBER_PLACEHOLDER, DEFAULT_VALID_DAYS, BANNER_PATH, safeListingUrl, RENTAL_TERMS, renderDeclineEmail } from '../docs/quote-email.js';
+import { renderQuoteEmail, quoteTotals, defaultSubject, QUOTE_LINE_KINDS, NUMBER_PLACEHOLDER, DEFAULT_VALID_DAYS, BANNER_PATH, safeListingUrl, RENTAL_TERMS, renderDeclineEmail, isTaxRate } from '../docs/quote-email.js';
 import { overlayLeads } from '../docs/quotes.js';
 import { renderQuotePdf } from './quote-pdf.js';
 import { sweepCommission, isCommissionKey } from './commission.js';
@@ -372,7 +372,7 @@ const MAX_QUOTE_LINES = 25;
 const MAX_QUOTE_OPTIONS = 40;                     // per machine line
 const MAX_QUOTE_UNIT = 10000000;
 const MAX_CC = 5;
-const QUOTE_KEYS = new Set(['lead', 'to', 'cc', 'subject', 'lines', 'tax', 'note', 'valid_days', 'draft_id', 'revises']);   // draft_id: T-02 (read by quoteSend, never stored) · revises: D142
+const QUOTE_KEYS = new Set(['lead', 'to', 'cc', 'subject', 'lines', 'tax', 'tax_rate', 'note', 'valid_days', 'draft_id', 'revises']);   // draft_id: T-02 (read by quoteSend, never stored) · revises: D142 · tax_rate: D151
 // D142 — revise a sent quote: GET /api/quote/<Qn> reads the Worker's own record back (sales/owner), and `revises` on a
 // quote_send names the quote it replaces. The number shape, as the engine's NUMBER_RE.
 const QUOTE_NUMBER_RE = /^Q\d{4,}$/;
@@ -2073,8 +2073,8 @@ async function crewCatalogOne({ env, me, rawKey }) {
 /**
  * GET /api/quote/<Qn> — D142 RQ2: a sent quote as the Worker recorded it, for the composer's Revise.
  * Sales/owner only (403 service/intake), 400 malformed, 404 unknown. `quotenum:<Qn>` → `quote:<token>`, and ONLY
- * {number, lead, date, to, cc, lines, tax, valid_days} go back — never the token, the Resend id, the mailbox or the
- * totals. Reads only; nothing is written.
+ * {number, lead, date, to, cc, lines, tax, tax_rate, valid_days} go back — never the token, the Resend id, the mailbox or
+ * the totals. D151 QT9: `tax_rate` is the rate as sent, null when none (every pre-D151 record). Reads only; nothing is written.
  */
 async function crewQuoteOne({ env, me, rawNumber }) {
   if (me.role !== 'sales' && me.role !== 'owner') return json({ error: `role ${me.role} cannot read a quote — quotes are Kevin's and Matt's` }, 403);
@@ -2085,7 +2085,7 @@ async function crewQuoteOne({ env, me, rawNumber }) {
   if (!rec) return json({ error: `${number} is not on file` }, 404);
   return json({
     number: rec.number, lead: rec.lead, date: rec.date, to: rec.to, cc: Array.isArray(rec.cc) ? rec.cc : [],
-    lines: Array.isArray(rec.lines) ? rec.lines : [], tax: rec.tax !== false, valid_days: rec.valid_days,
+    lines: Array.isArray(rec.lines) ? rec.lines : [], tax: rec.tax !== false, tax_rate: isTaxRate(rec.tax_rate) ? rec.tax_rate : null, valid_days: rec.valid_days,
   });
 }
 
@@ -2297,6 +2297,13 @@ function cleanQuote(p, catalog) {
   const note = str(p.note, 4000, 'note', false);
   if (p.tax != null && typeof p.tax !== 'boolean') throw httpError(400, 'tax must be true or false');
   const tax = p.tax !== false;
+  // D151 QT2: taxable → `tax_rate` is one of the five (docs/quote-email.js TAX_RATES); missing or null = Not calculated
+  // (D94's quote, tax_rate null). Exempt → not read at all. Stored on the payload only when there is a rate.
+  let tax_rate = null;
+  if (tax && p.tax_rate != null) {
+    if (!isTaxRate(p.tax_rate)) throw httpError(400, 'Pick a sales tax rate');
+    tax_rate = p.tax_rate;
+  }
   let valid_days = DEFAULT_VALID_DAYS;
   if (p.valid_days != null) {
     if (!Number.isInteger(p.valid_days) || p.valid_days < 1 || p.valid_days > 90) throw httpError(400, 'valid_days must be 1–90');
@@ -2450,7 +2457,7 @@ function cleanQuote(p, catalog) {
     if (lineNote) out.note = lineNote;
     return out;
   });
-  return { lead, to, cc, subject, lines, tax, note, valid_days, ...(revises ? { revises } : {}) };   // no `revises` key unless sent
+  return { lead, to, cc, subject, lines, tax, ...(tax_rate != null ? { tax_rate } : {}), note, valid_days, ...(revises ? { revises } : {}) };   // no `revises` / `tax_rate` key unless sent
 }
 
 /** The lead row from the CURRENT snapshot (spec §3 rejects): it must exist and be OPEN. `verb` words the refusal. */
@@ -2508,7 +2515,7 @@ async function quoteSend({ request, env, me, raw }) {
     if (!old || old.lead !== p.lead) throw httpError(400, `${p.revises} is not a quote on this lead`);
     revised = { number: old.number, date: old.date || null };
   }
-  const totals = quoteTotals(p.lines, p.tax);   // D94: tax 0, total = subtotal, tax_rate null — the invoice computes tax
+  const totals = quoteTotals(p.lines, p.tax, p.tax_rate);   // D151 QT3: the rate on the whole subtotal; no rate → D94's (tax 0, tax_rate null)
 
   // v1.3 (D91): the full catalog record for every line whose listing rides along, and its photo for the
   // PDF — fetched before a number is reserved, so a slow image never holds the seq.

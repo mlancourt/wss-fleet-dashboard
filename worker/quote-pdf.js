@@ -10,7 +10,7 @@
  * throwing mid-send.
  */
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
-import { lineBlocks, quoteTotals, fmtCents, fmtUsd, quoteTerms, TAX_EXEMPT_LINE, TAX_NOTE_LINE, FOOTER_LINE, quoteListings, hasRental, RENTAL_NOTES, RENTAL_NOTES_HEAD, revisesLine } from '../docs/quote-email.js';
+import { lineBlocks, quoteTotals, fmtCents, fmtUsd, quoteTerms, TAX_EXEMPT_LINE, TAX_NOTE_LINE, TAX_ESTIMATE_LINE, TAX_OUT_OF_STATE_LINE, taxRowLabel, FOOTER_LINE, quoteListings, hasRental, RENTAL_NOTES, RENTAL_NOTES_HEAD, revisesLine } from '../docs/quote-email.js';
 import { LOGO_JPEG_B64 } from './quote-logo.js';
 
 const RED = rgb(0xB7 / 255, 0x1C / 255, 0x1C / 255);
@@ -83,7 +83,8 @@ export async function renderQuotePdf(q) {
   const logo = await doc.embedJpg(b64ToBytes(LOGO_JPEG_B64));
   const biz = q.business || {};
   const sender = q.sender || {};
-  const totals = quoteTotals(q.lines, !!q.tax);
+  const totals = quoteTotals(q.lines, !!q.tax, q.tax_rate);
+  const rated = totals.tax_rate != null;   // D151: one of the five rates — else D94's block, unchanged
   doc.setTitle(`WSS Quote ${q.number}`);
   doc.setAuthor(winAnsi(biz.name || 'Wisconsin Scrub & Sweep'));
   doc.setSubject(winAnsi(`Quote ${q.number} for ${q.customer || ''}`));
@@ -206,7 +207,7 @@ export async function renderQuotePdf(q) {
   const TERMS_W = W / 2 + 20;
   const terms = [...rentalNotes, ...quoteTerms(biz).flatMap((p, i, all) => [...wrap(p, font, 7.5, TERMS_W), ...(i === all.length - 2 ? [''] : [])])];
   const block = Math.max(terms.length * 9.5, 60);
-  ensure(block + 70, false);
+  ensure(block + 70 + (rated ? 25 : 0), false);
   dotted(y + 4);
   y -= 14;
   const top = y;
@@ -215,9 +216,16 @@ export async function renderQuotePdf(q) {
   const TX = M + TERMS_W + 30;
   const tot = (label, value) => { text(label, TX, ty, 10); right(value, X_AMT, ty, 10); ty -= 13; };
   tot('SUBTOTAL', fmtCents(toC(totals.subtotal)).replace('$', ''));
-  text(q.tax ? TAX_NOTE_LINE : TAX_EXEMPT_LINE, TX, ty, 7.5, font, GREY); ty -= 13;   // D94: never a tax figure
-  text('TOTAL', TX, ty, 10);
+  if (!rated) { text(q.tax ? TAX_NOTE_LINE : TAX_EXEMPT_LINE, TX, ty, 7.5, font, GREY); ty -= 13; }   // D94: exempt / Not calculated
+  else if (totals.tax_rate > 0) {   // D151 QT4 — the label a point smaller, so a five-figure tax still clears it
+    text(taxRowLabel(totals.tax_rate).toUpperCase(), TX, ty, 9); right(fmtCents(toC(totals.tax)).replace('$', ''), X_AMT, ty, 10); ty -= 13;
+  }
+  text(rated && totals.tax_rate > 0 ? 'ESTIMATED TOTAL' : 'TOTAL', TX, ty, 10);
   right(fmtUsd(totals.total), X_AMT, ty - 4, 16, bold);
+  if (rated) {   // D151 QT4: the one sentence under the totals, wrapped to the column
+    ty -= 22;
+    for (const ln of wrap(totals.tax_rate > 0 ? TAX_ESTIMATE_LINE : TAX_OUT_OF_STATE_LINE, font, 7.5, X_AMT - TX)) { text(ln, TX, ty, 7.5, font, GREY); ty -= 9.5; }
+  }
   y = Math.min(y, ty - 20) - 30;
 
   // ---- Accepted By / Accepted Date (customers sign these and send them back as a PO).
