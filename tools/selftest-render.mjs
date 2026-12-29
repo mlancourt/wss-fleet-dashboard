@@ -3129,7 +3129,9 @@ await check('D65: #/wo/W1001 — PO big, per-role line buttons, Close disabled w
   assert.ok(/data-sheet="wo-close" data-id="W1002">/.test(pm), 'labor-only + sheet DONE → Close enabled');
   assert.ok(pm.includes('No parts on this work order'), 'labor only, said plainly');
   const closed = await renderRoute('#/wo/W1004');
-  assert.ok(!closed.includes('data-sheet="wo-') && closed.includes('CLOSED'), 'a closed one offers nothing');
+  assert.ok(closed.includes('data-sheet="wo-labor"') && !/data-sheet="wo-(?!labor")/.test(closed) && closed.includes('CLOSED'), 'a closed one offers the owner + Log hours and nothing else (D154)');
+  await asFull('service');
+  assert.ok(!(await renderRoute('#/wo/W1004')).includes('data-sheet="wo-'), 'a closed one offers a tech nothing');
   assert.ok((await renderRoute('#/wo/W9999')).includes('Work order not found.'));
 });
 
@@ -5533,7 +5535,10 @@ await check('D134 a: ticket detail draws the work order\'s Labor card — entrie
   snap = await asFull('owner');
   const closed = snap.service_queue.find((x) => x.status === 'CLOSED');
   out = await renderRoute(`#/ticket/${encodeURIComponent(closed.ticket)}`);
-  assert.ok(out.includes('<h2>Labor · 0 h</h2>') && out.includes('No hours logged yet.') && !out.includes('data-sheet="t-labor"'), 'a closed ticket: the card, no + Hours');
+  assert.ok(out.includes('<h2>Labor · 0 h</h2>') && out.includes('No hours logged yet.') && out.includes('data-sheet="t-labor"'), 'a closed ticket: the card, and + Hours for the owner (D154)');
+  snap = await asFull('service');
+  out = await renderRoute(`#/ticket/${encodeURIComponent(closed.ticket)}`);
+  assert.ok(!out.includes('data-sheet="t-labor"'), 'a closed ticket: no + Hours for a tech');
 });
 
 await check('D134 b: an old snapshot (no hours keys) renders the ticket, the stage sheets and Dispatch Done exactly as before', async () => {

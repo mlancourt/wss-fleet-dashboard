@@ -5,7 +5,7 @@
  * date; this file never holds one) a work-order Close needs its POOL (H3: the work
  * order + the ticket it is tied to + that ticket's other work orders), a ticket
  * moved into READY-TO-INVOICE or COMPLETE by anyone but the OWNER needs its pool
- * (`hours_total`), and a dispatch Done needs hours (0.25 to 12, quarter steps,
+ * (`hours_total`), and a dispatch Done needs hours (0.25 to 40, quarter steps,
  * never zero). The owner is never gated on a ticket (H5). The page only helps the tech meet the gate: it asks
  * for hours where they are missing, and once the date has come it keeps the button
  * off until they are there. A refusal arrives through the ordinary rejection notice
@@ -30,7 +30,7 @@ const num = (v) => (typeof v === 'number' && isFinite(v) ? v : null);
 export const HOURS_GATED_STAGES = new Set(['READY-TO-INVOICE', 'COMPLETE']);
 /** §5: the line under a disabled work-order Close. */
 export const NEED_LABOR_LINE = 'Add labor to close';
-export const HOURS_FIELD_PROBLEM = 'Put the hours in — quarter hours, 0.25 to 12.';
+export const HOURS_FIELD_PROBLEM = 'Put the hours in — quarter hours, 0.25 to 40.';
 
 /** The engine's gate date, or null on a pre-D134 snapshot. */
 export const hoursFrom = (snap) => {

@@ -885,7 +885,7 @@ await check('D131: U-<serial> is a doc record — PHOTO only, JPEG/PNG only; S/L
 });
 
 // ---- D134: hours on every job. Shape only — the 2027-01-01 gate is the engine's.
-const BAD_HOURS = [0, -1, 0.1, 1.3, 12.25, 13, '1.5', true];   // (NaN can't ride JSON — it arrives as null = absent)
+const BAD_HOURS = [0, -1, 0.1, 1.3, 40.25, 41, '1.5', true];   // (NaN can't ride JSON — it arrives as null = absent)
 await check('D134: ticket_labor — owner + service; the work order LABOR rule; kind stored upper only when sent; no damage, no unknown key', async () => {
   const TL = (extra) => ({ action: 'ticket_labor', payload: { ticket: 'S1042', who: 'Josh', hours: 1.5, ...extra } });
   const a = await ok('service', TL({ date: '2026-11-17', note: 'diag' }), 'service logs ticket hours');
@@ -937,7 +937,7 @@ await check('D134: dispatch_done takes optional hours (every row kind), the same
 });
 
 await check('D134: the work order LABOR rule is unchanged by the shared helper (same messages)', async () => {
-  await refused('service', wo({ action: 'LABOR', work_order: 'W1003', who: 'Josh', hours: 0 }), 'zero', 400, 'hours must be 0.25–12');
+  await refused('service', wo({ action: 'LABOR', work_order: 'W1003', who: 'Josh', hours: 0 }), 'zero', 400, 'hours must be 0.25–40');
   await refused('service', wo({ action: 'LABOR', work_order: 'W1003', who: 'Josh', hours: 1.3 }), 'step', 400, 'hours go in quarter-hour steps');
 });
 

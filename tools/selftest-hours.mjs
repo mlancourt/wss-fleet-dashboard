@@ -65,8 +65,8 @@ check('the stage sheet asks for hours only on a move into the two gated stages, 
 check('the one hours field: blank/0 is a problem only when required; a bad reading always is', () => {
   assert.equal(hoursFieldProblem('', false), null); assert.equal(hoursFieldProblem('0', false), null);
   assert.ok(hoursFieldProblem('', true)); assert.ok(hoursFieldProblem('0', true));
-  for (const bad of ['0.1', '1.3', '12.25', '-1', 'x']) assert.ok(hoursFieldProblem(bad, false), bad);
-  for (const good of ['0.25', '1', '12']) assert.equal(hoursFieldProblem(good, true), null, good);
+  for (const bad of ['0.1', '1.3', '40.25', '-1', 'x']) assert.ok(hoursFieldProblem(bad, false), bad);
+  for (const good of ['0.25', '1', '12', '12.25', '40']) assert.equal(hoursFieldProblem(good, true), null, good);
 });
 
 check('the work-order Close rule reads the pool, and the + Hours payloads (TRAVEL first, no damage, no action key)', () => {

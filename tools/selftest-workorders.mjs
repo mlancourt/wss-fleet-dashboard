@@ -90,9 +90,9 @@ check('tracking links only for a detected carrier; the carrier word is dropped f
   assert.equal(trackingUrl('UPS', '1Z<script>'), 'https://www.ups.com/track?tracknum=1Z%3Cscript%3E', 'encoded');
 });
 
-check('hours: 0.25–12 in quarter steps; formatted without trailing zeros', () => {
-  for (const h of [0.25, 0.5, 1, 1.5, 7.75, 12]) assert.ok(hoursValid(h), `${h}`);
-  for (const h of [0, 0.2, 1.3, 12.25, 13, NaN, '1']) assert.ok(!hoursValid(h), `${h}`);
+check('hours: 0.25–40 in quarter steps; formatted without trailing zeros', () => {
+  for (const h of [0.25, 0.5, 1, 1.5, 7.75, 12, 12.25, 40]) assert.ok(hoursValid(h), `${h}`);
+  for (const h of [0, 0.2, 1.3, 40.25, 41, NaN, '1']) assert.ok(!hoursValid(h), `${h}`);
   assert.equal(fmtHours(2.5), '2.5');
   assert.equal(fmtHours(3), '3');
   assert.equal(fmtHours(0.75), '0.75');
@@ -421,7 +421,7 @@ check('D71: laborPayloads — one per non-zero stepper, TRAVEL first, same day /
   assert.match(laborProblem(0, 0), /Travel, Labor, or both/);
   assert.equal(laborProblem(0.5, 0), null);
   assert.ok(laborProblem(0.1, 1), 'each stepper on its own: 0.1 is not a quarter hour');
-  assert.ok(laborProblem(1, 12.25), '12.25 is over');
+  assert.ok(laborProblem(1, 40.25), '40.25 is over');
   assert.ok(laborProblem(NaN, 1));
   assert.deepEqual(laborPayloads({ ...base, travel: 1.3, labor: 1 }), [], 'one bad stepper sends nothing');
   assert.ok(stepperValid(0) && stepperValid(0.25) && stepperValid(12) && !stepperValid(-0.25));

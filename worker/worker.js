@@ -1027,10 +1027,10 @@ function cleanPayload(action, p, role, serial) {
     return t;
   };
   const optStr = (v, max, field) => (v == null || v === '' ? null : str(v, max, field, true));
-  // D134 H2: hours, everywhere — the work order's LABOR rule (D65): a number, 0.25 to 12, quarter-hour
+  // D134 H2: hours, everywhere — the work order's LABOR rule (D65): a number, 0.25 to 40 (D154), quarter-hour
   // steps. There is no zero. `field` names the key in the 400.
   const quarterHours = (v, field) => {
-    if (typeof v !== 'number' || !isFinite(v) || v < 0.25 || v > 12) throw httpError(400, `${field} must be 0.25–12`);
+    if (typeof v !== 'number' || !isFinite(v) || v < 0.25 || v > 40) throw httpError(400, `${field} must be 0.25–40`);
     if (Math.round(v * 4) !== v * 4) throw httpError(400, `${field} go in quarter-hour steps`);
     return v;
   };
@@ -1296,7 +1296,7 @@ function cleanPayload(action, p, role, serial) {
 
   if (action === 'ticket_labor') {
     // D134 H1: the work order's LABOR entry on a ticket — same rule (who from
-    // the crew, quarter hours 0.25–12, kind LABOR|TRAVEL stored upper and only
+    // the crew, quarter hours 0.25–40, kind LABOR|TRAVEL stored upper and only
     // when sent, note ≤ 200). No `damage` (that is the work order's) and no
     // unknown keys: each is a 400 by name.
     for (const k of Object.keys(obj)) {

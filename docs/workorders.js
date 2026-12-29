@@ -60,7 +60,7 @@ export const OPEN_PART_STATES = new Set(['REQUESTED', 'ORDERED', 'IN-TRANSIT']);
 export const MAX_LINES = 10;                   // per tap — the Worker's cap too
 export const WO_ID_RE = /^W\d{4}$/;
 export const HOURS_MIN = 0.25;
-export const HOURS_MAX = 12;
+export const HOURS_MAX = 40;   // D154 (Matt 2026-12-29): a job is logged as one lump at close
 export const HOURS_STEP = 0.25;
 /** D70: the strip's Delivered group stays 30 days now that CLOSED work orders ship a year (engine clock: `delivered_age_days`). */
 export const DELIVERED_DAYS = 30;
@@ -308,7 +308,7 @@ export const stepperValid = (h) => h === 0 || hoursValid(h);
 /** D71: the travel hours on a work order — plain addition over labor[]; hours_total stays the engine's. */
 export const travelHours = (w) => laborOf(w).filter((l) => laborKindOf(l) === 'TRAVEL')
   .reduce((sum, l) => sum + (num(l.hours) || 0), 0);
-export const LABOR_HOURS_PROBLEM = 'Put the hours in Travel, Labor, or both — quarter hours, 0.25 to 12.';
+export const LABOR_HOURS_PROBLEM = 'Put the hours in Travel, Labor, or both — quarter hours, 0.25 to 40.';
 /** What's wrong with the two steppers, or null. */
 export function laborProblem(travel, labor) {
   if (!stepperValid(travel) || !stepperValid(labor)) return LABOR_HOURS_PROBLEM;

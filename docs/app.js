@@ -189,7 +189,7 @@ import {
 /* ============================================================ 1. config ==== */
 
 // The Worker origin (API_BASE) lives in docs/api.js.
-const BUILD = '2026-12-16-d151';   // shown on gate screens so a phone report pins the build
+const BUILD = '2026-12-29-d154';   // shown on gate screens so a phone report pins the build
 // The header badge shows the BUILD's short tag (`d67d`), so a phone screenshot
 // pins the build without the gate screen. Audit 2026-09-25: it was a hand-typed
 // 'v2.1' that nobody bumped since D46.
@@ -2968,7 +2968,7 @@ function ticketLaborCard(t, canWork) {
   const rows = own.map(laborRow).concat(fromWo.map((w) => html`
     <div class="lrow from-wo"><a class="lrow-w" href="#/wo/${raw(enc(w.id))}">${w.text}</a></div>`))
     .concat(pend.map((e) => html`<div class="lrow pending"><span class="row-pending">⏳ ${describeUpdate(e)} — lands at the next run</span></div>`));
-  const canLog = canWork && t.status === 'OPEN';
+  const canLog = canWork && (t.status === 'OPEN' || (t.status === 'CLOSED' && role() === 'owner'));   // D154: the owner adds hours after the close
   return html`
     <h2>Labor · ${fmtHours(ticketHours(t))} h</h2>
     <div class="card dlist">
@@ -3250,7 +3250,7 @@ function viewNumberedWorkOrder(c, crumb) {
     <div class="card dlist">
       ${labor.length ? raw(labor.map(laborRow).join('')) : raw('<div class="hold-empty">No hours logged yet.</div>')}
     </div>
-    ${isOpen ? raw(laborButton(c)) : ''}
+    ${isOpen || role() === 'owner' ? raw(laborButton(c)) : ''}
     ${sheetOpen('wo-labor', c.key) ? raw(woLaborForm(c)) : ''}
 
     <h2>Schedule</h2>
@@ -7835,7 +7835,7 @@ document.addEventListener('click', async (ev) => {
     if (input) input.focus();
     return;
   }
-  // D65 hours stepper: quarter hours, clamped to 0–12 (D71). In place, no render.
+  // D65 hours stepper: quarter hours, clamped to 0–40 (D71, D154). In place, no render.
   const step = ev.target.closest('[data-hours-step]');
   if (step) {
     const input = step.closest('form') && step.closest('form').querySelector(`[name="${step.dataset.for || 'hours'}"]`);
