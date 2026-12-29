@@ -212,7 +212,7 @@ Event shapes (client sends `action`, `serial`, `payload`; server stamps the rest
 
 // D65 (2026-09-24) — internal work order (parts + labor) on a FLEET unit. The W-number is the vendor PO. `serial` only on OPEN.
 // OPEN / ADD-PARTS / LABOR: any role. PART-STATE ORDERED + CLOSE: owner only. IN-TRANSIT / DELIVERED: service + owner.
-// parts[] 1–10 per event, part_number ≤40, description ≤80, qty 1–99; hours 0.25–12 in 0.25 steps; note ≤200.
+// parts[] 1–10 per event, part_number ≤40, description ≤80, qty 1–99; hours 0.25–40 in 0.25 steps; note ≤200.
 // NO cost / rate / price key anywhere in the payload — refuse by name with a 400. The engine referees state (forward-only,
 // one OPEN per serial, close guard); the Worker checks shape + enums only.
 {"action":"work_order","serial":"150074","payload":{"action":"OPEN","purpose":"CHECKOUT|RETURN|PM|REPAIR|OTHER","note":null,"parts":[{"manufacturer":"FACTORY-CAT|KODIAK|TENNANT|IPC-EAGLE|NILFISK|MINUTEMAN|OTHER","part_number":"150-4500","description":"Solution valve 24V","qty":1}]}}
